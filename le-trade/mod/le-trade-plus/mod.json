@@ -1,0 +1,37 @@
+{
+  "id": "le-trade-plus",
+  "name": "LE.trade Plus",
+  "description": "Maintained continuation of LE.trade for LocalExile: the in-game Trade Market panel, buying in hideouts and the Market Hideout, Faustus's Merchant Tab listings, Faustus's Currency Exchange at Path of Exile 3.29 prices, price check (Ctrl+D), price menu (F8), and gated English/Simplified Chinese localization. Stores data in data/mods/le-trade-plus (copies data/mods/le-trade-bridge once on first run).",
+  "author": "mrnamwen (fork of Woofeddd & LootSloot)",
+  "version": "0.5.0",
+  "compatibleClientVersions": [
+    "0.10.0-beta"
+  ],
+  "incompatibleWith": [
+    "le-trade-bridge"
+  ],
+  "kind": "feature",
+  "depends": [
+    "Game",
+    "Social",
+    "Blight",
+    "Breach",
+    "Expedition",
+    "Incursion",
+    "Sanctum",
+    "Ultimatum"
+  ],
+  "nativeClient": {
+    "required": false,
+    "sdkVersionRange": ">=1.8.0 <2.0.0",
+    "supportedBuilds": [
+      "3.29.3d",
+      "3.29.3c"
+    ],
+    "assembly": "le-trade-plus.Client.dll",
+    "depends": [],
+    "overlays": [],
+    "replaces": [],
+    "rawAccess": false
+  }
+}

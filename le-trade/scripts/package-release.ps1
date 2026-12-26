@@ -1,6 +1,6 @@
-# Builds the LE.trade release: le-trade-bridge-<version>.zip, the mod folder (Mods\Binaries\le-trade-bridge\) with the
+# Builds the LE.trade Plus release: le-trade-plus-<version>.zip, the mod folder (Mods\Binaries\le-trade-plus\) with the
 # LE.trade server inside, without the server bundle's source map. That is all a release holds: LocalExile is not part of
-# it, players get LocalExile themselves. The same zip is the Waypoint asset of the release tagged le-trade-bridge-v<version>.
+# it, players get LocalExile themselves. The same zip is the Waypoint asset of the release tagged le-trade-plus-v<version>.
 #   -LocalExileRoot <folder>   a LocalExile folder to compile the mod against (its app\GameServer.*.dll and game.dll),
 #                              the development build LE.trade supports
 #   -Out <folder>              where the zip goes (default: <repo>\release)
@@ -17,46 +17,49 @@ function Check([string]$what) { if ($LASTEXITCODE -ne 0) { throw "$what failed (
 
 $leTrade = Resolve-Path (Join-Path $PSScriptRoot '..')
 $release = Get-Content (Join-Path $LocalExileRoot 'release.json') -Raw | ConvertFrom-Json
-$mod = Get-Content (Join-Path $leTrade 'mod\le-trade-bridge\mod.json') -Raw | ConvertFrom-Json
+$mod = Get-Content (Join-Path $leTrade 'mod\le-trade-plus\mod.json') -Raw | ConvertFrom-Json
 # Not a parameter default: Windows PowerShell 5.1 has no $PSScriptRoot there.
 if (-not $Out) { $Out = Join-Path $PSScriptRoot '..\..\release' }
 $Out = [IO.Path]::GetFullPath($Out)
 # The folder the catalogue and Waypoint's index read holds the same manifests as the zip; mods.json names the same version.
-$entry = Resolve-Path (Join-Path $PSScriptRoot '..\..\mods\le-trade-bridge')
-Copy-Item (Join-Path $leTrade 'mod\le-trade-bridge\mod.json'), (Join-Path $leTrade 'mod\le-trade-bridge\settings.json') $entry
+$entry = Resolve-Path (Join-Path $PSScriptRoot '..\..\mods\le-trade-plus')
+Copy-Item (Join-Path $leTrade 'mod\le-trade-plus\mod.json'), (Join-Path $leTrade 'mod\le-trade-plus\settings.json') $entry
 $row = (Get-Content (Join-Path $entry '..\..\mods.json') -Raw | ConvertFrom-Json).mods | Where-Object id -eq $mod.id
 if ($row.version -ne $mod.version) { throw "mods.json has $($row.version), mod.json $($mod.version)" }
-$modOut = Join-Path $Out "stage\le-trade-bridge-$($mod.version)\"
+$modOut = Join-Path $Out "stage\le-trade-plus-$($mod.version)\"
 if (Test-Path $modOut) { Remove-Item $modOut -Recurse -Force }
 New-Item -ItemType Directory -Force $modOut | Out-Null
 
 Push-Location $leTrade
 try {
     Step "mod with the server bundle, against LocalExile $($release.version) ($($release.commit)) ..."
-    dotnet build mod\le-trade-bridge -c Release -nologo -v q "-p:LocalExileRoot=$LocalExileRoot" -p:BundleServer=true "-p:ModOutput=$modOut" | Out-Host
+    dotnet build mod\le-trade-plus -c Release -nologo -v q "-p:LocalExileRoot=$LocalExileRoot" -p:BundleServer=true "-p:ModOutput=$modOut" | Out-Host
     Check 'mod build'
     Remove-Item (Join-Path $modOut '*.pdb') -ErrorAction SilentlyContinue
 }
 finally { Pop-Location }
 
-# The LECE client half as Waypoint installs it (mod.json nativeClient): le-trade-bridge.Client.dll at the zip's root goes
-# to Client\Mods\le-trade-bridge\ (a client\ folder would be the default payloadDir, where a DLL fails validation).
+# The LECE client half as Waypoint installs it (mod.json nativeClient): le-trade-plus.Client.dll at the zip's root goes
+# to Client\Mods\le-trade-plus\ (a client\ folder would be the default payloadDir, where a DLL fails validation).
 # No game tables in the zip: the client half builds Autoprice's from the player's own client at game start (Autoprice.cs); a shipped table crashed 0.4.2.
-if (Test-Path (Join-Path $modOut 'client\le-trade-bridge.Client.dll')) {
-    Copy-Item (Join-Path $modOut 'client\le-trade-bridge.Client.dll') $modOut
+if (Test-Path (Join-Path $modOut 'client\le-trade-plus.Client.dll')) {
+    Copy-Item (Join-Path $modOut 'client\le-trade-plus.Client.dll') $modOut
 }
+$fontLicense = Join-Path $leTrade 'mod\le-trade-client\localization\OFL-NotoSansSC.txt'
+if (Test-Path $fontLicense) { Copy-Item $fontLicense $modOut }
 
-$modZip = Join-Path $Out "le-trade-bridge-$($mod.version).zip"
+$modZip = Join-Path $Out "le-trade-plus-$($mod.version).zip"
 if (Test-Path $modZip) { Remove-Item $modZip -Force }
 Step 'compressing ...'
 # Windows' own tar (bsdtar) writes standard zip paths (/); PowerShell 5.1's Compress-Archive writes "\", which only
 # Explorer unpacks as folders.
 # The LECE client half only when it was built (the LECE SDK was there).
-$client = @(if (Test-Path (Join-Path $modOut 'le-trade-bridge.Client.dll')) { 'le-trade-bridge.Client.dll' })
-& "$env:SystemRoot\System32\tar.exe" -a -c -f $modZip -C $modOut --exclude '*.map' le-trade-bridge.dll mod.json settings.json server @client
+$client = @(if (Test-Path (Join-Path $modOut 'le-trade-plus.Client.dll')) { 'le-trade-plus.Client.dll' })
+$extras = @(if (Test-Path (Join-Path $modOut 'OFL-NotoSansSC.txt')) { 'OFL-NotoSansSC.txt' })
+& "$env:SystemRoot\System32\tar.exe" -a -c -f $modZip -C $modOut --exclude '*.map' le-trade-plus.dll mod.json settings.json server @client @extras
 Check 'mod zip'
 $modSha = (Get-FileHash $modZip -Algorithm SHA256).Hash.ToLowerInvariant()
-"$modSha  le-trade-bridge-$($mod.version).zip" | Set-Content -Encoding ascii "$modZip.sha256"
+"$modSha  le-trade-plus-$($mod.version).zip" | Set-Content -Encoding ascii "$modZip.sha256"
 Step "built $modZip ($([math]::Round((Get-Item $modZip).Length / 1MB, 1)) MB), sha256 $modSha"
 if ($Archives) {
     Step 'checking with the LocalExile Archives rules ...'

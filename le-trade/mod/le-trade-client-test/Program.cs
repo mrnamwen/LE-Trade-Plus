@@ -21,17 +21,24 @@ const string Answer = """
 """;
 static void Assert(bool ok, string what) { if (!ok) throw new InvalidOperationException("failed: " + what); Console.WriteLine("ok  " + what); }
 
-// The data: money, filters, and the edited search (ticked filters only, decimals as typed).
+// The data: money, filters, and the edited search (ticked filters only, decimals as typed) in English and Chinese modes.
+ClientLocale.SetForTests(false);
 var card = PriceCheckCard.Parse(JsonDocument.Parse(Answer).RootElement);
-Assert(card.Money(412.4) == "2.1 神圣" && card.Money(9.44) == "9.4 混沌" && card.Money(0.0184) == "0.018 混沌" && card.Money(180000) == "2.0 魔镜" && card.Money(null) == "-", "money");
-Assert(card.Filters.Select(f => f.Tag).SequenceEqual(["T4", "", "sum"]) && card.Filters[0].Whole && !card.Filters[1].Whole, "filters");
-Assert(card.Trend is { Change: 50, Days: 2 } && card.Listings!.Rows[0] is { Price: "2 神圣", Name: "Foe Pace" }, "trend and offers");
+Assert(card.Money(412.4) == "2.1 div" && card.Money(9.44) == "9.4 c" && card.Money(0.0184) == "0.018 c" && card.Money(180000) == "2.0 mirror" && card.Money(null) == "-", "money (en)");
+Assert(card.Filters.Select(f => f.Tag).SequenceEqual(["T4", "", "sum"]) && card.Filters[0].Whole && !card.Filters[1].Whole, "filters (en)");
+Assert(card.Trend is { Change: 50, Days: 2 } && card.Listings!.Rows[0] is { Price: "2 div", Name: "Foe Pace" }, "trend and offers (en)");
 using (var edited = JsonDocument.Parse(card.EditedSearch()))
 {
     var search = edited.RootElement.GetProperty("query");
     Assert(search.GetProperty("sort").GetProperty("price").GetString() == "asc" && search.GetProperty("query").GetProperty("type").GetString() == "Two-Toned Boots", "the edited search keeps the rest");
     Assert(search.GetProperty("query").GetProperty("stats").GetRawText() == """[{"type":"and","filters":[{"id":"explicit.stat_1","value":{"min":73}},{"id":"explicit.stat_2","value":{"min":1.2}}]}]""", "the edited search's filters");
 }
+
+ClientLocale.SetForTests(true);
+var cardZh = PriceCheckCard.Parse(JsonDocument.Parse(Answer).RootElement);
+Assert(cardZh.Money(412.4) == "2.1 神圣" && cardZh.Money(9.44) == "9.4 混沌" && cardZh.Money(0.0184) == "0.018 混沌" && cardZh.Money(180000) == "2.0 魔镜" && cardZh.Money(null) == "-", "money (zh)");
+Assert(cardZh.Listings!.Rows[0] is { Price: "2 神圣", Name: "Foe Pace" }, "trend and offers (zh)");
+ClientLocale.SetForTests(false);
 
 // The window: Ctrl+D, the game's copy, the card, Esc.
 HttpListener? canned = null;
@@ -58,25 +65,39 @@ host.Start();
 game.SetSimulatedOverlayState(OverlayState.Empty with { Backend = OverlayBackend.Dx12, IsInitialized = true, DisplayWidth = 1920, DisplayHeight = 1080 });
 int copies = 0;
 string? copied = Item;
-host.Loader.LoadInProcessMod(new ClientModManifest("le-trade-bridge", "test", "1.0.0"), new TestMod(held => { copies++; Assert(held, "Ctrl is held, only C is pressed"); if (copied is not null) game.SetClipboardText(copied); }));
+host.Loader.LoadInProcessMod(new ClientModManifest("le-trade-plus", "test", "1.0.0"), new TestMod(held => { copies++; Assert(held, "Ctrl is held, only C is pressed"); if (copied is not null) game.SetClipboardText(copied); }));
 bool Shows(string text) => Encoding.UTF8.GetString(game.LastSubmittedOverlayFrame).Contains(text, StringComparison.Ordinal);
 bool Until(string text) { for (int i = 0; i < 300; i++) { host.TickFrame(); if (Shows(text)) return true; Thread.Sleep(20); } return false; }
 
+// Window test in English mode (default), then Chinese mode.
+ClientLocale.SetForTests(false);
 game.SetClipboardText("my own text");
 host.TickFrame();
-Assert(!Shows("LE.trade 价格查询"), "closed at first");
+Assert(!Shows("LE.trade price check"), "closed at first (en)");
 Assert(game.SimulateKeyEvent('D', KeyModifiers.Control, true), "Ctrl+D stays out of the game");
-Assert(Until("LE.trade 公允估值") && Shows("Dread Spark") && Shows("市场共 12 件") && Shows("+82 to maximum Life") && Shows("在 LE.trade 上打开"), "the card");
+Assert(Until("LE.trade Fair Value") && Shows("Dread Spark") && Shows("on the market") && Shows("+82 to maximum Life") && Shows("Open on LE.trade"), "the card (en)");
 Assert(game.GetClipboardText() == "my own text", "the clipboard has its text back");
 Assert(game.SimulateKeyEvent(0x1B, KeyModifiers.None, true), "Esc stays out of the game");
 host.TickFrame();
-Assert(!Shows("LE.trade 价格查询"), "Esc closes it");
+Assert(!Shows("LE.trade price check"), "Esc closes it (en)");
 Assert(!game.SimulateKeyEvent(0x1B, KeyModifiers.None, true), "Esc goes to the game again");
 game.SimulateKeyEvent('D', KeyModifiers.Control, false);
 copied = null;
 game.SimulateKeyEvent('D', KeyModifiers.Control | KeyModifiers.Alt, true);
-Assert(Until("鼠标下没有物品。") && copies == 2, "no item");
+Assert(Until("No item under the mouse.") && copies == 2, "no item (en)");
 Assert(game.GetClipboardText() == "my own text", "the clipboard has its text back without an item too");
+game.SimulateKeyEvent(0x1B, KeyModifiers.None, true);
+host.TickFrame();
+
+ClientLocale.SetForTests(true);
+copied = Item;
+game.SimulateKeyEvent('D', KeyModifiers.Control, false);
+game.SimulateKeyEvent('D', KeyModifiers.Control, true);
+Assert(Until("LE.trade 公允估值") && Shows("Dread Spark") && Shows("市场共 12 件") && Shows("在 LE.trade 上打开") && Shows("词缀") && Shows("最小"), "the card (zh) with fixed columns");
+Assert(!Shows("模组") && !Shows("分钟"), "no mistranslated mod/min headers (zh)");
+game.SimulateKeyEvent(0x1B, KeyModifiers.None, true);
+host.TickFrame();
+ClientLocale.SetForTests(false);
 canned?.Stop();
 Console.WriteLine("all passed");
 

@@ -46,9 +46,10 @@ sealed class PriceCheckCard
     public string Money(double? chaos)
     {
         if (chaos is not { } c) return "-";
-        if (Mirror > 0 && c >= Mirror * 0.95) return F($"{(c / Mirror).ToString(c >= Mirror * 10 ? "0" : "0.0", CultureInfo.InvariantCulture)} 魔镜");
-        if (Divine > 0 && c >= Divine) return F($"{(c / Divine).ToString(c >= Divine * 10 ? "0" : "0.0", CultureInfo.InvariantCulture)} 神圣");
-        return F($"{c.ToString(c >= 10 ? "0" : c >= 1 ? "0.#" : "0.###", CultureInfo.InvariantCulture)} 混沌");
+        bool zh = ClientLocale.IsChinese;
+        if (Mirror > 0 && c >= Mirror * 0.95) return F($"{(c / Mirror).ToString(c >= Mirror * 10 ? "0" : "0.0", CultureInfo.InvariantCulture)} {(zh ? "魔镜" : "mirror")}");
+        if (Divine > 0 && c >= Divine) return F($"{(c / Divine).ToString(c >= Divine * 10 ? "0" : "0.0", CultureInfo.InvariantCulture)} {(zh ? "神圣" : "div")}");
+        return F($"{c.ToString(c >= 10 ? "0" : c >= 1 ? "0.#" : "0.###", CultureInfo.InvariantCulture)} {(zh ? "混沌" : "c")}");
     }
 
     public static PriceCheckCard Parse(JsonElement r)
@@ -72,7 +73,9 @@ sealed class PriceCheckCard
             _query = r.TryGetProperty("query", out var q) ? q.Clone() : default,
         };
         if (r.TryGetProperty("stack", out var stack))
-            card.Stack = F($"{Num(stack, "size")} 个 × 每个 {card.Money(Num(stack, "each"))}（法斯特，赛季第 {card.LeagueDay:0.0} 天）");
+            card.Stack = ClientLocale.IsChinese
+                ? F($"{Num(stack, "size")} 个 × 每个 {card.Money(Num(stack, "each"))}（法斯特，赛季第 {card.LeagueDay:0.0} 天）")
+                : F($"{Num(stack, "size")} x {card.Money(Num(stack, "each"))} (Faustus, day {card.LeagueDay:0.0})");
         if (r.TryGetProperty("listings", out var l)) card.Listings = ReadListings(l, DateTimeOffset.UtcNow);
         if (r.TryGetProperty("breakdown", out var b)) card.Craft = ReadCraft(b);
         if (r.TryGetProperty("history", out var h)) card.Trend = ReadTrend(h);
@@ -100,11 +103,16 @@ sealed class PriceCheckCard
             .. rows.Select(o =>
             {
                 var price = o.GetProperty("price");
-                string currency = Str(price, "currency") switch { "divine" => "神圣", "chaos" => "混沌", var c => c ?? "" };
+                bool zh = ClientLocale.IsChinese;
+                string currency = zh
+                    ? Str(price, "currency") switch { "divine" => "神圣", "chaos" => "混沌", var c => c ?? "" }
+                    : Str(price, "currency") switch { "divine" => "div", "chaos" => "c", var c => c ?? "" };
                 double minutes = Math.Max(0, (now - DateTimeOffset.FromUnixTimeMilliseconds((long)(Num(o, "indexedAt") ?? 0))).TotalMinutes);
                 string name = Str(o, "name") is { Length: > 0 } n ? n : Str(o, "baseType") ?? "";
-                return new CardListing(F($"{Num(price, "amount"):0.#} {currency}"), name, Str(o, "seller") ?? "", Str(o, "status") ?? "",
-                    minutes < 60 ? F($"{minutes:0} 分钟") : minutes < 1440 ? F($"{minutes / 60:0} 小时") : F($"{minutes / 1440:0} 天"));
+                string age = zh
+                    ? (minutes < 60 ? F($"{minutes:0} 分钟") : minutes < 1440 ? F($"{minutes / 60:0} 小时") : F($"{minutes / 1440:0} 天"))
+                    : (minutes < 60 ? F($"{minutes:0}m") : minutes < 1440 ? F($"{minutes / 60:0}h") : F($"{minutes / 1440:0}d"));
+                return new CardListing(F($"{Num(price, "amount"):0.#} {currency}"), name, Str(o, "seller") ?? "", Str(o, "status") ?? "", age);
             }),
         ]);
     }
@@ -113,12 +121,15 @@ sealed class PriceCheckCard
     {
         double t1 = Num(b, "strongT1") ?? 0;
         string missing = string.Join(", ", Strings(b, "notInLocalExile"));
-        return new CardCraft(F($"{Str(b, "archetype") ?? "无匹配流派"}   有效词缀 {Num(b, "strong")} 条{(t1 > 0 ? F($"（其中 {t1} 条 T1）") : "")}"),
+        return new CardCraft(ClientLocale.IsChinese
+            ? F($"{Str(b, "archetype") ?? "无匹配流派"}   有效词缀 {Num(b, "strong")} 条{(t1 > 0 ? F($"（其中 {t1} 条 T1）") : "")}")
+            : F($"{Str(b, "archetype") ?? "no archetype"}   {Num(b, "strong")} strong{(t1 > 0 ? F($" ({t1} T1)") : "")}"),
             (int)(Num(b, "dead") ?? 0), Str(b, "path"), missing.Length > 0 ? missing : null, Strings(b, "formula"));
     }
 
     static string LocalizeTrendLabel(string label)
     {
+        if (!ClientLocale.IsChinese) return label;
         if (label.StartsWith("Rare ", StringComparison.Ordinal)) return "稀有 " + label[5..];
         if (label.EndsWith(" (base)", StringComparison.Ordinal)) return label[..^7] + "（基底）";
         return label;

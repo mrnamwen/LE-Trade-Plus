@@ -8,6 +8,27 @@
       "description": "Starts the LE.trade market (search, offers, simulated buyers) when the game's server starts, with LocalExile's own Node. Off: no market runs.",
       "applies": "now"
     },
+    "language": {
+      "type": "choice",
+      "default": "auto",
+      "options": [
+        {
+          "value": "auto",
+          "label": "Auto (follow game client)"
+        },
+        {
+          "value": "en",
+          "label": "English"
+        },
+        {
+          "value": "zh",
+          "label": "Simplified Chinese (简体中文)"
+        }
+      ],
+      "label": "In-game language",
+      "description": "Language for in-game LE.trade messages, Trade Market data labels, and the LECE price check / price menu overlay. Auto follows the game client's active language.",
+      "applies": "now"
+    },
     "port": {
       "type": "integer",
       "default": 3100,

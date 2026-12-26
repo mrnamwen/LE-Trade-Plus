@@ -1,0 +1,23 @@
+# LE-Trade-Plus Project Context
+
+- **Repository**: `mrnamwen/LE-Trade-Plus` (standalone public repo, `fork: false`, topic `localexile-mod`)
+- **Upstream**: `Woofeddd/LE-Trade` (remote `upstream`, base commit `10d9977` / `le-trade-bridge-v0.4.11`)
+- **Permission**: Granted by Woofeddd in Discord thread message [1104] (2026-12-26).
+- **Mod Identity**:
+  - ID: `le-trade-plus`
+  - Display Name: `LE.trade Plus`
+  - Version: `0.5.0`
+  - Tag: `le-trade-plus-v0.5.0`
+  - ZIP: `le-trade-plus-0.5.0.zip` (both `le-trade-plus.dll` and `le-trade-plus.Client.dll` at ZIP root)
+  - Target LocalExile: `0.10.0-beta`
+  - LECE SDK: `>=1.8.0 <2.0.0` (built & verified against published `LocalExile.Client.Sdk.1.9.0.nupkg`, SHA-256 `ead68d6af8c4202f13c9d33bd47f4fcc510fea2774c8118543d386f404a27cf3`)
+  - Release archive: `le-trade-plus-0.5.0.zip` (12,888,223 bytes, 114 entries, SHA-256 `b6a21d352df8cb734b13fb4cb6b08cff4ab181b12c319d8461ae705127e0345b`)
+  - Incompatible with: `le-trade-bridge`
+  - Data directory: `data/mods/le-trade-plus/` (one-time non-destructive copy from `data/mods/le-trade-bridge/` if no `le-trade.db` yet)
+- **Verification**:
+  - `npm run typecheck`, `npm run build`, `npm run bundle -w server`: passed
+  - `dotnet build` (`le-trade-plus` + `le-trade-client`, Release): 0 warnings, 0 errors
+  - `dotnet run le-trade-client-test`: all passed (EN + ZH overlay, Ctrl+D keybind, fixed `词缀`/`最小` headers)
+  - `LocalExile/Archives` (`2cb219fd`) `discover.py check --local --zip`: passed
+- **Layout**: Collection layout (`mods.json` + `mods/le-trade-plus/`) so both Waypoint Community Browse (`LocalExile/Archives`) and custom repository Browse (`ModRepository.cs`) work.
+- **Localization**: PR #34 (`maoniufei/LE-Trade` `feat/i18n-zh-overlay`) merged; in-game C# bridge and LECE client Chinese strings gated behind `language` setting (`auto` / `en` / `zh`, default `auto` following `DatTables.ActiveLanguage`).

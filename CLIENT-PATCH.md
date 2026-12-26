@@ -1,9 +1,8 @@
 # Client patch: the Trade Market rate limit
 
-LE.trade ships only its mod (`le-trade-bridge-<version>.zip`). **LocalExile is not part of it**: players get LocalExile
-themselves, and LE.trade changes none of LocalExile's own files (no DLL, no module, no league). LE.trade needs
-LocalExile `0.9.1-beta` (commit `4069a1d2c`); older builds are not
-supported.
+LE.trade Plus ships only its mod (`le-trade-plus-<version>.zip`). **LocalExile is not part of it**: players get LocalExile
+themselves, and LE.trade Plus changes none of LocalExile's own files (no DLL, no module, no league). LE.trade Plus needs
+LocalExile `0.10.0-beta`; older builds are not supported.
 
 **The mod changes one thing outside its own folder: 5 bytes of `Client\Game.patched.exe`**, the copy of the game client
 that LocalExile writes for itself. The client's own `Game.exe` and `Content.ggpk` are never touched.
@@ -40,7 +39,7 @@ client changes.
 
 ## Turning it off
 
-Mod setting **"Turn off the client's Trade Market rate limit"** (Waypoint, le-trade-bridge; on by default). Off: at the
+Mod setting **"Turn off the client's Trade Market rate limit"** (Waypoint, `le-trade-plus`; on by default). Off: at the
 next start the mod puts the original 5 bytes back. Removing the mod leaves the patched copy in place; delete
 `Client\Game.patched.exe` and LocalExile writes a fresh, unpatched one at the next start.
 

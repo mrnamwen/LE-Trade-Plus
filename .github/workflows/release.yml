@@ -1,0 +1,123 @@
+name: Check and draft mod release
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    tags: ['le-trade-plus-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: mod
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: LocalExile/LocalExile
+          ref: v0.10.0-beta
+          path: LocalExile
+          sparse-checkout: |
+            src/GameServer.Core
+            src/GameServer.Data
+            src/GameServer.Gateway
+            src/GameServer.Modding
+            src/GameServer.Storage
+            Modules/Core/Game
+            Modules/Core/Content/Blight
+            Modules/Core/Content/Breach
+            Modules/Core/Content/Expedition
+            Modules/Core/Content/Incursion
+            Modules/Core/Content/Sanctum
+            Modules/Core/Content/Ultimatum
+            Modules/Core/Player/Social
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: LocalExile/Archives
+          ref: 2cb219fd2fd165ead5074123785c47a1dd3493b0
+          path: Archives
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: mod/le-trade/package-lock.json
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: >-
+          python -m pip install --ignore-installed --only-binary=:all: --require-hashes
+          -r Archives/catalogue/requirements-ci.txt
+      - name: Get the LECE client SDK
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p client-sdk
+          gh release download 1.9.0 --repo LocalExile/LocalExile-ClientExtender \
+            --pattern LocalExile.Client.Sdk.1.9.0.nupkg --dir client-sdk
+          echo "ead68d6af8c4202f13c9d33bd47f4fcc510fea2774c8118543d386f404a27cf3  client-sdk/LocalExile.Client.Sdk.1.9.0.nupkg" | sha256sum -c
+      - name: Install, typecheck, and test JS/TS
+        working-directory: mod/le-trade
+        run: |
+          npm ci
+          npm run typecheck
+          npm test -w server
+      - name: Build, package, and validate with Archives
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            python mod/package.py --tag "$GITHUB_REF_NAME" --server LocalExile --archives Archives --client-sdk-feed client-sdk
+          else
+            python mod/package.py --server LocalExile --archives Archives --client-sdk-feed client-sdk
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: |
+            mod/release/*.zip
+            mod/release/*.sha256
+            mod/release/*.md
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    needs: check
+    concurrency: draft-${{ github.ref }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: mod
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: package
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$TAG" <<< "$tags"; then
+            echo "Release or draft for $TAG already exists; skipping."
+            exit 0
+          fi
+          id="${TAG%-v*}"; version="${TAG##*-v}"
+          name="$(jq -r .name mod/mods/le-trade-plus/mod.json)"
+          gh release create "$TAG" "package/$id-$version.zip" "package/$id-$version.zip.sha256" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "$name $version" --notes-file "package/$id-$version.md"

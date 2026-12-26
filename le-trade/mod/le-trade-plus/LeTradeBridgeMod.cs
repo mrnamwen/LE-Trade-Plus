@@ -19,17 +19,19 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
 
     static readonly string[] Actions = ["ping", "sold", "travel", "handin", "bossjobs", "aurabot", "stashtab"];
 
-    static readonly string Root = Path.Combine("data", "mods", "le-trade-bridge");
-    static readonly string Requests = Path.Combine(Root, "requests");
-    static readonly string Replies = Path.Combine(Root, "replies");
-    static readonly string Events = Path.Combine(Root, "events");
-    static readonly string Loaded = Path.Combine(Root, "loaded.json");
+    static readonly string Root = BridgePaths.Root;
+    static readonly string Requests = BridgePaths.Requests;
+    static readonly string Replies = BridgePaths.Replies;
+    static readonly string Events = BridgePaths.Events;
+    static readonly string Loaded = BridgePaths.Loaded;
     /// <summary>Who plays from which address (LE.trade signs a browser on the same machine in as that character).</summary>
-    static readonly string Players = Path.Combine(Root, "players.json");
+    static readonly string Players = BridgePaths.Players;
     string? _playersWritten;
 
     readonly Lock _scanning = new();
-    static readonly string[] AsyncTradeFlags = ["HideoutAsyncTradeEnabled"], NoFlags = [];
+    static readonly string[] AsyncTradeFlags = ["HideoutAsyncTradeEnabled"],
+        MarketTradeFlags = ["HideoutAsyncTradeEnabled", "CanSeeFaustusInHideout"],
+        NoFlags = [];
     readonly HashSet<string> _greeted = new(StringComparer.OrdinalIgnoreCase);
     IModContext _mod = null!;
     LeTradeServer _server = null!;
@@ -100,11 +102,53 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         }
     }
 
+    /// <summary>One-time non-destructive copy from <c>data/mods/le-trade-bridge</c> into <c>data/mods/le-trade-plus</c>
+    /// when the new folder has no <c>le-trade.db</c> yet. Leaves the original folder untouched so switching back remains safe.</summary>
+    static void MigrateFromLegacyBridge(IModContext mod)
+    {
+        if (File.Exists(Path.Combine(BridgePaths.Root, "le-trade.db"))) return;
+        if (!Directory.Exists(BridgePaths.LegacyRoot)) return;
+        string[] copyFiles = ["le-trade.db", "le-trade.db-wal", "le-trade.db-shm", "aura-bots.json", "faustus-cells.json", "market-map.json", "price-adjust.json"];
+        string[] copyDirs = ["cdn-cache", "merchant", "stash", "notices"];
+        int copied = 0;
+        try
+        {
+            Directory.CreateDirectory(BridgePaths.Root);
+            foreach (string name in copyFiles)
+            {
+                string src = Path.Combine(BridgePaths.LegacyRoot, name);
+                string dst = Path.Combine(BridgePaths.Root, name);
+                if (File.Exists(src) && !File.Exists(dst)) { File.Copy(src, dst); copied++; }
+            }
+            foreach (string name in copyDirs)
+            {
+                string srcDir = Path.Combine(BridgePaths.LegacyRoot, name);
+                if (!Directory.Exists(srcDir)) continue;
+                string dstDir = Path.Combine(BridgePaths.Root, name);
+                foreach (string src in Directory.EnumerateFiles(srcDir, "*", SearchOption.AllDirectories))
+                {
+                    string rel = Path.GetRelativePath(srcDir, src);
+                    string dst = Path.Combine(dstDir, rel);
+                    if (File.Exists(dst)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                    File.Copy(src, dst);
+                    copied++;
+                }
+            }
+            if (copied > 0) mod.Log($"migrated {copied} file(s) from {BridgePaths.LegacyRoot} to {BridgePaths.Root} (original kept untouched)");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            mod.Log($"could not finish migrating data from {BridgePaths.LegacyRoot} to {BridgePaths.Root}: {e.Message}");
+        }
+    }
+
     public void Load(IModContext mod)
     {
         _mod = mod;
         _choices = mod.Settings<ServerChoices>();
         MoveOldData(mod);
+        MigrateFromLegacyBridge(mod);
         _server = new LeTradeServer(mod, _choices);
         Directory.CreateDirectory(Requests);
         Directory.CreateDirectory(Replies);
@@ -118,7 +162,13 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         GameEvents.Command(id, "letrade", "/letrade (opens LE.trade); /letrade time, day <n> [fresh], speed <x>, pause, resume, time reset, rebuild, reset confirm", OpenTrade);
         // Faustus offers "Manage Shop" (own hideout) and "Purchase Items" (another's) only with this flag (NPCTalk 3548/3549,
         // QuestFlags 3332). LocalExile never sets it: grant it in every hideout, for the area only (not saved). Not in SSF.
-        GameEvents.AreaQuestFlags.Add(id, player => !player.Character.Ssf && HideoutCatalog.ByArea(player.Layout.Hash) is not null ? AsyncTradeFlags : NoFlags);
+        // Also grant CanSeeFaustusInHideout (QF 3509) in the Market Hideout and visited seller hideouts, because LocalExile
+        // 0.10.0-beta fails closed when the hideout owner has no saved account/character.
+        GameEvents.AreaQuestFlags.Add(id, player =>
+        {
+            if (player.Character.Ssf || HideoutCatalog.ByArea(player.Layout.Hash) is null) return NoFlags;
+            return _purchases?.NeedsFaustusFlag(player) == true ? MarketTradeFlags : AsyncTradeFlags;
+        });
         GameEvents.EnterMessages.Add(id, Greet);
         var notes = new PriceNotes(Path.Combine(mod.Folder, "server"));
         _sales = new MerchantSales(mod, notes);
@@ -135,7 +185,7 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         GameEvents.Packet(0x007d).Add(id, _purchases.OnAreaGenerated);
         GameEvents.ClientReady.Add(id, _purchases.EnsureFaustus);
         // Phase D (spike): the client's Trade Market panel, answered from LE.trade's trade API.
-        var panel = new MarketPanel(mod, () => _choices.Port, _purchases);
+        var panel = new MarketPanel(mod, () => _choices.Port, _purchases, () => _choices.Language);
         foreach (ushort request in MarketPanel.Requests) GameEvents.Packet(request).Add(id, panel.OnRequest);
         // Services (LE.trade's Services page): hand-ins, rewards in the Earnings, boss-kill jobs and rented aura bots.
         _desk = new ServiceDesk(mod, _sales, notes);
@@ -166,14 +216,29 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
     async Task OpenTrade(Player player, string[] args)
     {
         var me = PlayerOf(player);
-        if (!_choices.Autostart) { await me.Tell("LE.trade：服务器自动启动已关闭（Waypoint → 模组 → LE.trade Bridge → 设置）。"); return; }
-        if (!_server.Running()) { await me.Tell("LE.trade：服务器未运行；请查看 data/mods/le-trade-bridge/server.log。"); return; }
+        bool zh = BridgeLocale.IsChinese(_choices.Language);
+        if (!_choices.Autostart)
+        {
+            await me.Tell(BridgeLocale.Pick(zh,
+                "LE.trade Plus: the server's autostart is off (Waypoint → Mods → LE.trade Plus → Settings).",
+                "LE.trade Plus：服务器自动启动已关闭（Waypoint → 模组 → LE.trade Plus → 设置）。"));
+            return;
+        }
+        if (!_server.Running())
+        {
+            await me.Tell(BridgeLocale.Pick(zh,
+                $"LE.trade Plus: the server is not running; see {BridgePaths.Root}/server.log.",
+                $"LE.trade Plus：服务器未运行；请查看 {BridgePaths.Root}/server.log。"));
+            return;
+        }
         // "fresh", "rebuild" and "reset confirm" build the whole market stock again (a minute or more on a big market):
         // awaiting it here would hold this player's Gateway loop until the client times out. Answer at once and report the
         // result when the server is done.
         if (args.Length > 0 && Rebuilds(args))
         {
-            await me.Tell("LE.trade：正在重建市场库存；大型市场可能需要一分钟或更久……");
+            await me.Tell(BridgeLocale.Pick(zh,
+                "LE.trade Plus: building the market stock again, this takes a minute or more on a big market ...",
+                "LE.trade Plus：正在重建市场库存；大型市场可能需要一分钟或更久……"));
             _ = Task.Run(async () =>
             {
                 try { await me.Tell(await MarketTime(args)); }
@@ -189,12 +254,14 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
             try
             {
                 using var _ = Process.Start(new ProcessStartInfo(_server.LocalUrl) { UseShellExecute = true });
-                await me.Tell($"LE.trade：已打开 {_server.LocalUrl}");
+                await me.Tell(BridgeLocale.Pick(zh, $"LE.trade Plus: opened {_server.LocalUrl}", $"LE.trade Plus：已打开 {_server.LocalUrl}"));
                 return;
             }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { _mod.Log($"opening the browser failed: {e.Message}"); }
         }
-        await me.Tell(local ? $"LE.trade 地址：{_server.LocalUrl}" : $"LE.trade 地址：http://<服务器地址>:{_server.Port}/");
+        await me.Tell(local
+            ? BridgeLocale.Pick(zh, $"LE.trade Plus: {_server.LocalUrl}", $"LE.trade Plus 地址：{_server.LocalUrl}")
+            : BridgeLocale.Pick(zh, $"LE.trade Plus: http://<this server's address>:{_server.Port}/", $"LE.trade Plus 地址：http://<服务器地址>:{_server.Port}/"));
     }
 
     static readonly HttpClient TimeHttp = new() { Timeout = TimeSpan.FromSeconds(900) };
@@ -257,7 +324,7 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         if (!_choices.Autostart) yield break;
         string name = CharacterName(player);
         lock (_greeted) if (!_greeted.Add(name)) yield break;
-        yield return ("le-trade-bridge: LE.trade address", InstanceChat.ChatLine($"LE.trade: {_server.LocalUrl}  (/letrade opens it)"));
+        yield return ("le-trade-plus: LE.trade address", InstanceChat.ChatLine($"LE.trade Plus: {_server.LocalUrl}  (/letrade opens it)"));
     }
 
     /// <inheritdoc/>

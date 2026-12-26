@@ -142,6 +142,8 @@ export function renderMod(def: CatalogMod, values: number[], table: Desc[] = des
     const worded = [variant, ...d.variants].map(v => /\{(\d*)/.exec(v.text)).find(Boolean)
     const BREAK = String.fromCharCode(92) + 'n'
     const parts: ModLine[] = []
+    const isTimeless = d.stats[0] === 'local_unique_jewel_alternate_tree_version'
+    const isMultiLine = variant.text.includes(BREAK)
     variant.text.split(BREAK).forEach((part, pi) => {
       let next = 0
       const used: number[] = []
@@ -154,7 +156,29 @@ export function renderMod(def: CatalogMod, values: number[], table: Desc[] = des
       // Trade value: "Adds # to #" is searched by the average; "reduced" lines count as negative.
       let value = used.length > 1 && l.avg[pi] ? (used[0] + used[1]) / 2 : used[0]
       if (value !== undefined && variant.handlers.some(([h]) => h === 'negate') && /reduced|less/.test(part)) value = -value
-      const trade = l.trade[pi]
+      let trade = l.trade[pi]
+      // Timeless / Legion jewels: resolve conqueror name + displayed seed (already scaled by times_twenty for Eternal Empire)
+      // to explicit.pseudo_timeless_jewel_<conqueror> so conqueror/seed stat filters match in computeStats().
+      if (!trade && pi === 0 && isTimeless) {
+        const conqueror = /(?:name of|under|akhara of|High Templar|commemorate|line of|thrall of|sustain)\s+([A-Za-z]+)/.exec(text)?.[1]?.toLowerCase()
+        const seedNum = /\d+/.exec(text)?.[0]
+        if (conqueror) {
+          trade = `explicit.pseudo_timeless_jewel_${conqueror}`
+          if (seedNum !== undefined) value = Number(seedNum)
+        }
+      }
+      // General fallback: look up unmapped single-line stats by template text in stats.json (matching displayLines()).
+      if (!trade && !isTimeless && !isMultiLine) {
+        const fullText = (def.prefix ?? '') + text
+        const fallbackId = tradeByTemplate().get(fullText.replace(/\d+(\.\d+)?/g, '#').toLowerCase())
+        if (fallbackId) {
+          trade = fallbackId
+          if (value === undefined) {
+            const mNum = /-?\d+(?:\.\d+)?/.exec(fullText)
+            if (mNum) value = Number(mNum[0])
+          }
+        }
+      }
       if (value === undefined && trade && worded) value = shown[Number(worded[1])]
       parts.push({ text: (def.prefix ?? '') + text, ...(trade ? { trade } : {}), ...(value !== undefined ? { value: Math.round(value * 100) / 100 } : {}) })
     })

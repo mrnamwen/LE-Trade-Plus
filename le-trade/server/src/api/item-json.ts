@@ -1,5 +1,5 @@
 // An Item in the official API's item format (trade fetch and character-window), shared by both.
-import { baseByName, craftedLines, craftedOf, displayLines, enchantLines, explicitLines, explicitOf, fracturedLines, fracturedOf, implicitLines, mutatedLines, uniqueByName, veiledLines } from '../domain/catalog.ts'
+import { baseByName, catalogUniques, craftedLines, craftedOf, displayLines, enchantLines, explicitLines, explicitOf, fracturedLines, fracturedOf, implicitLines, mutatedLines, uniqueByName, veiledLines } from '../domain/catalog.ts'
 import { gemByName, gemXpRange } from '../domain/gems.ts'
 import type { Item, ItemMod } from '../domain/types.ts'
 import { generation } from '../domain/data.ts'
@@ -128,7 +128,8 @@ export function itemJson(it: Item, league: string): ApiItem {
   const unique = it.rarity === 'unique', magic = it.rarity === 'magic', normal = it.rarity === 'normal'
   const p = it.props ?? {}
   // A unique's picture comes from the catalog: stored listings may still carry an older, wrong one.
-  const known = unique ? uniqueByName.get(it.name.replace(/^Foulborn /, '')) : undefined
+  const uName = it.name.replace(/^Foulborn /, '')
+  const known = unique ? catalogUniques.find(u => u.name === uName && u.base === it.baseType) ?? uniqueByName.get(uName) : undefined
   // An Originator influenced map: its implicit, which the bridge adds in game (MapZanaInfluenced).
   const implicit = [...implicitLines(it), ...(it.map?.originator ? ["Area is Influenced by the Originator's Memories"] : [])]
   return {

@@ -1,4 +1,4 @@
-# LE.trade Bridge (`le-trade-bridge`)
+# LE.trade Plus (`le-trade-plus`)
 
 A local trade market for LocalExile: search, buy and sell equipment on a simulated league market at
 `http://localhost:3100/`, with simulated buyers and sellers whose prices follow a real league's economy. The mod starts
@@ -13,13 +13,15 @@ not part of LE.trade: get it yourself. The in-game Trade Market framing, "Leave 
 into a merchant tab are LocalExile's own there. The mod turns off the game client's Trade Market rate limit (5 bytes of
 `Client\Game.patched.exe`, setting `clientRateLimitOff`): see [CLIENT-PATCH.md](../../../CLIENT-PATCH.md).
 
-The market, listings and database stay in `data\mods\le-trade-bridge` and `data\mods\le-trade-bridge`; an update keeps them.
+The market, listings and database stay in `data/mods/le-trade-plus`; an update keeps them. On first run without an existing
+`data/mods/le-trade-plus/le-trade.db`, persistent data from `data/mods/le-trade-bridge/` is copied once (non-destructively).
 
-## Settings (Waypoint → Mods → LE.trade Bridge)
+## Settings (Waypoint → Mods → LE.trade Plus)
 
 | Setting (Waypoint) | Default | |
 |---|---|---|
 | `autostart` | true | start LE.trade with the game; off stops a running one at the next load |
+| `language` | `auto` | `auto` (follow game client `ActiveLanguage`), `en` (English), or `zh` (Simplified Chinese) |
 | `port` | 3100 | `http://localhost:<port>/` |
 | `openBrowser` | true | `/letrade` opens the default browser (only for a player on this computer) |
 | `lan` | false | listen on every address instead of 127.0.0.1 (advanced) |
@@ -77,21 +79,21 @@ quarter more) come on top. The market grows with the league: day 1 lists 6,000 i
 ## Build and install
 
 ```powershell
-dotnet build le-trade\mod\le-trade-bridge -p:BundleServer=true -p:LocalExileRoot=<LocalExile folder>
+dotnet build le-trade/mod/le-trade-plus -p:BundleServer=true -p:LocalExileRoot=<LocalExile folder>
 ```
 
-Builds the web UI and the server bundle, then the mod into `<LocalExile>\Mods\Binaries\le-trade-bridge\`, compiled
-against that installation's own `app\GameServer.*.dll` and `Modules\Core\Game\bin\game.dll`. A running Gateway loads or
-reloads it; Waypoint shows it under Mods. Without `BundleServer` the build copies an existing `le-trade\server\dist` (or
-warns that there is none). Release zips: `le-trade\scripts\package-release.ps1`.
+Builds the web UI and the server bundle, then the mod into `<LocalExile>/Mods/Binaries/le-trade-plus/`, compiled
+against that installation's own server assemblies (packaged release or source checkout). A running Gateway loads or
+reloads it; Waypoint shows it under Mods. Without `BundleServer` the build copies an existing `le-trade/server/dist` (or
+warns that there is none). Release zips: `package.py` or `le-trade/scripts/package-release.ps1`.
 
 ## The LE.trade server
 
 The Gateway that runs the game (the one `loaded.json` names) starts `server\le-trade-server.mjs` with LocalExile's own
 `Tools\node\node.exe`: no shell, no npm at the player's. Its database, icon mirror and `server.log` are in
-`data\mods\le-trade-bridge\`. A job object ends it with
+`data/mods/le-trade-plus/`. A job object ends it with
 the Gateway, a crash included. A mod reload keeps the running server when bundle, port, LAN and the performance settings are unchanged
-(`data\mods\le-trade-bridge\server.json`). In game: `/letrade` opens it in the browser (not `/trade`: the client keeps that command for itself); each character is told the address once.
+(`data/mods/le-trade-plus/server.json`). In game: `/letrade` opens it in the browser (not `/trade`: the client keeps that command for itself); each character is told the address once.
 
 ## Faustus's Currency Exchange (`FaustusExchange.cs`)
 
@@ -110,7 +112,7 @@ for the League Clock's day:
 
 Both this and liveeconomy write `data\currency-exchange-rates.json`: turn liveeconomy off. Nothing goes to the internet.
 
-## Protocol 1 (`data/mods/le-trade-bridge/`)
+## Protocol 1 (`data/mods/le-trade-plus/`)
 
 - `loaded.json`: `{"protocol": 1, "version", "pid", "started", "actions": [...]}` while a Gateway serves the mod (the first one
   to load it in this folder; a Gateway started only for `commands`/`values` leaves it alone).
@@ -125,7 +127,7 @@ Both this and liveeconomy write `data\currency-exchange-rates.json`: turn liveec
 
 `sold` works whether or not the seller is online: it takes the item from the account's Merchant
 Tab, credits the Earnings in the note's currency and records the sale. The seller's client is told on its next tick
-(`data/mods/le-trade-bridge/notices/<account>@<league>.json`): the item leaves the tab, "<item> has sold for <price>." in chat, the Sales
+(`data/mods/le-trade-plus/notices/<account>@<league>.json`): the item leaves the tab, "<item> has sold for <price>." in chat, the Sales
 History line and the new Earnings.
 
 - `merchant/<account>@<league>.json` (since 0.1.0): the account's Merchant Tab in that league,
@@ -139,7 +141,7 @@ History line and the new Earnings.
 
 - `travel` action `{who, kind: market|player, owner, offerId? | account, league, itemId}`: the character travels to the
   seller's hideout (`kind: player`) or the shared Market Hideout (owner `LE.trade Market`). It arrives beside Faustus
-  (`ArriveAt`; his cell is remembered per hideout and owner in `data/mods/le-trade-bridge/faustus-cells.json`, estimated from
+  (`ArriveAt`; his cell is remembered per hideout and owner in `data/mods/le-trade-plus/faustus-cells.json`, estimated from
   LocalExile's hideout scene on a first visit). About a second after the client reports the area generated (`C→S 0x007d`,
   observed by a hook that lets the Gateway handle it as always), the mod sends `S→C 0x008e` for the wanted item, then the
   merchant window (`0x00c0` tabs, `0x008c` async mode). `0x008e` must come first: the client keeps the target for the
@@ -161,7 +163,7 @@ u16 status 0.
 | `0x01e8` | str `hideout_token` + u8 | `/api/le/game/travel/:token` → `travel` | `0x01e9` |
 | `0x01e6` / `0x01ea` / `0x01ec` | str (+ u8) / u64 | ignore list: empty for now | id + 1 |
 
-- Every request and answer is logged (`market: …` in the Gateway log). `data/mods/le-trade-bridge/market-map.json`
+- Every request and answer is logged (`market: …` in the Gateway log). `data/mods/le-trade-plus/market-map.json`
   (`{"0x01da": "/api/trade/data/items", …}`) overrides the data mapping without a rebuild.
 - The variable-length requests (`0x01e2/e4/e6/e8/ea`) need LocalExile to frame them (`InstanceProtocol.MeasureTradeMarket`,
   our dev build); a mod cannot add framing.

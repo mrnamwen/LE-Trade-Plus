@@ -11,15 +11,16 @@ namespace LeTrade.Client;
 /// </summary>
 public static class AutopriceTables
 {
-    public const string Code = "autoprice", Name = "自动定价";
+    public const string Code = "autoprice", Name = "Autoprice", NameZh = "自动定价";
     const int NoteRow = 38, NoteRowSize = 26;
     // shortcut: BaseItemTypes.Name sits at byte 32 of the row in 3.29 (Id 8, ItemClassesKey 16, Width 4, Height 4);
     // the stock name is checked before it is changed, re-check on a client patch.
     const int NameOffset = 32;
 
     /// <summary>The patched ItemNoteCode and BaseItemTypes, or an exception naming what did not match.</summary>
-    public static (byte[] ItemNoteCode, byte[] BaseItemTypes) Build(byte[] itemNoteCode, byte[] currencyItems, byte[] baseItemTypes)
+    public static (byte[] ItemNoteCode, byte[] BaseItemTypes) Build(byte[] itemNoteCode, byte[] currencyItems, byte[] baseItemTypes, bool chinese = false)
     {
+        string displayName = chinese ? NameZh : Name;
         var note = Dat.Of(itemNoteCode, "ItemNoteCode");
         if (note.Rows != 39 || note.Stride != NoteRowSize)
             throw new InvalidOperationException($"ItemNoteCode is not the 3.29.3 layout ({note.Rows} rows of {note.Stride} bytes)");
@@ -37,10 +38,10 @@ public static class AutopriceTables
         if (baseRow < 0 || baseRow >= bit.Rows) throw new InvalidOperationException($"CurrencyItems row {currencyRow} points at BaseItemTypes row {baseRow}, outside {bit.Rows} rows");
         int b = bit.RowAt((int)baseRow) + NameOffset;
         string oldName = bit.ReadString(BitConverter.ToInt64(baseItemTypes, b));
-        if (!oldName.Contains("Engineer", StringComparison.OrdinalIgnoreCase) && oldName != Name)
+        if (!oldName.Contains("Engineer", StringComparison.OrdinalIgnoreCase) && oldName != Name && oldName != NameZh)
             throw new InvalidOperationException($"BaseItemTypes row {baseRow} is named '{oldName}', not the expected orb");
 
-        byte[] names = bit.Append(baseItemTypes, Name, out long nameAt);
+        byte[] names = bit.Append(baseItemTypes, displayName, out long nameAt);
         BitConverter.TryWriteBytes(names.AsSpan(b, 8), nameAt);
 
         byte[] codes = note.Append(itemNoteCode, Code, out long codeAt);

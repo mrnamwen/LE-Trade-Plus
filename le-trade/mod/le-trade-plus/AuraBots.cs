@@ -25,7 +25,7 @@ namespace LeTrade.Bridge;
 /// (+50%/+60%/+80%/+100% per extra member across 2-6 players while preserving solo-life stun and chill/shock thresholds),
 /// and grant party currency (+23% per extra member via LocalExile's PartyCurrency).
 /// Paid at once from the renter's personal stash: Chaos Orbs, else whole Divine Orbs with the change in Chaos to the
-/// Earnings. Rentals are kept in data/mods/le-trade-bridge/aura-bots.json and outlast a Gateway restart (the clock runs on).
+/// Earnings. Rentals are kept in data/mods/le-trade-plus/aura-bots.json and outlast a Gateway restart (the clock runs on).
 ///
 /// The body (Open, Close, joining the area, the follow step) is adapted from LocalExile-Mods' playerbots mod
 /// (mods/playerbots/Server/BotBody.cs, BotPlay.cs, BotFollowing.cs; Apache License 2.0, nikolos89 and LocalExile), cut
@@ -36,7 +36,7 @@ sealed class AuraBots : IDisposable
     public const int MaxPerPlayer = 3;
     const int MinAuraRadius = 80;
     const string SoloThresholdKey = "letrade:party_solo";
-    static readonly string File_ = Path.Combine("data", "mods", "le-trade-bridge", "aura-bots.json");
+    static readonly string File_ = BridgePaths.AuraBots;
     const string AccountMark = "LeTradeAuraBot:";
 
     public sealed record Aura(string Id, int Level, int EffectPct = 0);

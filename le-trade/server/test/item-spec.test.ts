@@ -9,6 +9,7 @@ import { phaseTable } from '../src/domain/data.ts'
 import { catalogUniques } from '../src/domain/catalog.ts'
 import { generateItem, rollUnique } from '../src/domain/generator.ts'
 import { toGiveSpec, rareNameKeys } from '../src/domain/item-spec.ts'
+import { fromGameItem } from '../src/domain/game-item.ts'
 import { Rng } from '../src/domain/rng.ts'
 import type { Item } from '../src/domain/types.ts'
 
@@ -84,4 +85,71 @@ test('cluster-jewel theme rows become the game stat\'s one-based value', () => {
   const spec = toGiveSpec(item)
   assert.equal(spec.base, 'Metadata/Items/Jewels/JewelPassiveTreeExpansionLarge')
   assert.deepEqual(spec.mods.find(m => m.id === 'JewelExpansionPassiveNodes')?.values, [16, 8])
+})
+
+test('cluster-jewel fromGameItem decodes 1-based LocalExile values and round-trips toGiveSpec', () => {
+  const minionItem = fromGameItem({
+    base: 'Metadata/Items/Jewels/JewelPassiveTreeExpansionLarge',
+    baseName: 'Large Cluster Jewel',
+    name: 'Test Minion',
+    rarity: 'rare',
+    ilvl: 84,
+    quality: 0,
+    identified: true,
+    corrupted: false,
+    mirrored: false,
+    split: false,
+    synthesised: false,
+    fractured: 0,
+    stack: 1,
+    influences: [],
+    sockets: [],
+    // 1-based value 17 = 0-based row 16 (Minions deal 10% increased Damage), NOT row 15 (Chaos Damage).
+    mods: [{ id: 'JewelExpansionPassiveNodes', section: 'enchant', values: [17, 8] }],
+  }, 'cluster-roundtrip-minion')
+  const minionText = minionItem.enchants?.[0]?.lines.map(l => l.text).join(' | ') ?? ''
+  assert.match(minionText, /Minions deal 10% increased Damage/i)
+  assert.doesNotMatch(minionText, /Chaos Damage/i)
+  assert.deepEqual(toGiveSpec(minionItem).mods.find(m => m.id === 'JewelExpansionPassiveNodes')?.values, [17, 8])
+
+  const fireItem = fromGameItem({
+    base: 'Metadata/Items/Jewels/JewelPassiveTreeExpansionLarge',
+    baseName: 'Large Cluster Jewel',
+    name: 'Test Fire',
+    rarity: 'rare',
+    ilvl: 84,
+    quality: 0,
+    identified: true,
+    corrupted: false,
+    mirrored: false,
+    split: false,
+    synthesised: false,
+    fractured: 0,
+    stack: 1,
+    influences: [],
+    sockets: [],
+    // 1-based value 13 = 0-based row 12 (Fire Damage), NOT row 11 (Physical Damage).
+    mods: [{ id: 'JewelExpansionPassiveNodes', section: 'enchant', values: [13, 8] }],
+  }, 'cluster-roundtrip-fire')
+  const fireText = fireItem.enchants?.[0]?.lines.map(l => l.text).join(' | ') ?? ''
+  assert.match(fireText, /Fire Damage/i)
+  assert.doesNotMatch(fireText, /Physical Damage/i)
+  assert.deepEqual(toGiveSpec(fireItem).mods.find(m => m.id === 'JewelExpansionPassiveNodes')?.values, [13, 8])
+})
+
+test('all cluster jewels in standard-mirrors.json decode valid themes', () => {
+  const smPath = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'data', 'standard-mirrors.json')
+  const sm = JSON.parse(readFileSync(smPath, 'utf8')) as { items?: any[] } | any[]
+  const list = Array.isArray(sm) ? sm : sm.items ?? []
+  let checked = 0
+  for (const entry of list) {
+    const raw = entry.item ?? entry
+    if (!(raw.mods ?? []).some((m: { id: string }) => m.id === 'JewelExpansionPassiveNodes')) continue
+    const decoded = fromGameItem(raw, `sm-${checked}`)
+    const enchant = decoded.enchants?.find(m => m.id === 'JewelExpansionPassiveNodes')
+    assert.ok(enchant, `missing enchant on mirror cluster jewel ${raw.name}`)
+    assert.ok(enchant.lines.length >= 2, `missing theme line on mirror cluster jewel ${raw.name} (${JSON.stringify(raw.mods)})`)
+    checked++
+  }
+  assert.ok(checked >= 90, `expected >= 90 cluster jewels in standard-mirrors.json, saw ${checked}`)
 })

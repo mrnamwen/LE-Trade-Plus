@@ -41,7 +41,13 @@ export const entryPrice = (e: MiscEntry, day: number) => pointsAt(e.price, day) 
 /** A misc item's price; null for an item that is not one. */
 export function miscPrice(item: Item, day: number): number | null {
   const e = item.misc && miscEntry(item.misc.base, item.rarity === 'unique' ? item.name : undefined)
-  return e ? entryPrice(e, day) : null
+  if (!e) return null
+  let price = entryPrice(e, day)
+  if (item.misc?.group === 'logbook' && item.ilvl > 0) {
+    if (item.ilvl < 75) price *= 0.5
+    else if (item.ilvl < 81) price *= 0.75
+  }
+  return price
 }
 
 /** The LE.trade Item of an entry. */

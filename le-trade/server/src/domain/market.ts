@@ -499,7 +499,10 @@ export class Market {
       if (job !== this.fillJob) return
       const u = catalogUniques[i]!
       const copies = poisson(this.rng, this.phase.uniqueCopies * this.stockRatio() * L.uniqueAvailability(u.name, u.weight, this.phase.leagueDay))
-      for (let j = 0; j < copies; j++) this.addGenerated(now, rollUnique(this.rng, u, this.phase), true)
+      for (let j = 0; j < copies; j++) {
+        const foulborn = !!u.foulborn?.length && this.rng.next() < (generation.foulbornChance ?? 0)
+        this.addGenerated(now, rollUnique(this.rng, u, this.phase, foulborn), true)
+      }
       // During this phase filling.done/total shows unique progress; total-done stays the regular listings left.
       filling.total += copies
       filling.done += copies
@@ -519,7 +522,10 @@ export class Market {
     const L = league()
     for (const u of catalogUniques) {
       const n = poisson(this.rng, this.phase.uniqueCopies * this.stockRatio() * L.uniqueAvailability(u.name, u.weight, this.phase.leagueDay))
-      for (let i = 0; i < n; i++) this.addGenerated(now, rollUnique(this.rng, u, this.phase), true)
+      for (let i = 0; i < n; i++) {
+        const foulborn = !!u.foulborn?.length && this.rng.next() < (generation.foulbornChance ?? 0)
+        this.addGenerated(now, rollUnique(this.rng, u, this.phase, foulborn), true)
+      }
     }
   }
 

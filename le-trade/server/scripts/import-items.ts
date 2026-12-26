@@ -555,15 +555,16 @@ addSource({ kind: 'temple', name: 'Temple of Atzoatl' }, templeIds.flatMap(id =>
 // Foulborn (mutated) uniques: MutatedUnique<art><Mod> mods, where Unique<art> is the unique's ItemVisualIdentity
 // (Words -> UniqueStashLayout -> ItemVisualIdentity). A Foulborn unique has one of its mods replaced by one of these.
 const wordRow = new Map(q('SELECT _row, Text FROM Words WHERE Wordlist = 6').map(r => [r.Text as string, r._row as number]))
-const visualOfWord = new Map(q('SELECT WordsKey, ItemVisualIdentityKey FROM UniqueStashLayout').map(r => [r.WordsKey as number, r.ItemVisualIdentityKey as number]))
+const visualOfWord = new Map(q('SELECT WordsKey, ItemVisualIdentityKey FROM UniqueStashLayout WHERE IsAlternateArt = 0').map(r => [r.WordsKey as number, r.ItemVisualIdentityKey as number]))
 const visualId = q('SELECT _row, Id FROM ItemVisualIdentity').map(r => r.Id as string)
 const mutated = modMeta.filter(r => r.Domain === 1 && /^MutatedUnique/.test(r.Id)).map(r => r.Id as string)
+const normMutated = (id: string) => id.replace(/^MutatedUniqueUnique/, 'MutatedUnique').replace('BottsStr7', 'BootsStr7').replace('Amluet24', 'Amulet24')
 let foulborn = 0
 for (const u of uniques) {
   const w = wordRow.get(u.name as string)
   // Art name: the unique's ItemVisualIdentity; when that has no mutated mods, the most common "Unique<Art>" suffix of its
   // own mod ids (IncreasedLifeUniqueBelt13). Shared mods carry other uniques' suffixes, so only the most common one counts.
-  const mutatedOf = (art: string) => mutated.filter(id => id.startsWith('MutatedUnique' + art) && !/^\d/.test(id.slice(('MutatedUnique' + art).length)))
+  const mutatedOf = (art: string) => mutated.filter(id => { const n = normMutated(id); return n.startsWith('MutatedUnique' + art) && !/^\d/.test(n.slice(('MutatedUnique' + art).length)) })
   const visual = w !== undefined && visualOfWord.has(w) ? visualId[visualOfWord.get(w)!]?.replace(/^Unique/, '') : undefined
   const count = new Map<string, number>()
   for (const r of [...u.mods, ...u.implicits] as Line[]) { const m = /Unique([A-Za-z]+\d+)_*$/.exec(r.mod); if (m) count.set(m[1], (count.get(m[1]) ?? 0) + 1) }

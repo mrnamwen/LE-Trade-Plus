@@ -16,13 +16,13 @@ namespace LeTrade.Bridge;
 /// only translates: data requests → <c>/api/trade/data/*</c>, search (0x1e2) → <c>/api/trade/search</c>, fetch (0x1e4) →
 /// <c>/api/trade/fetch</c> plus each listed item as a game item (0x01e5). Everything it sees and sends is logged, so the open
 /// points (which answer id, status values) can be read off one session. A mapping file
-/// <c>data/mods/le-trade-bridge/market-map.json</c> (<c>{"0x01da": "/api/trade/data/items", …}</c>) overrides the guessed data mapping
+/// <c>data/mods/le-trade-plus/market-map.json</c> (<c>{"0x01da": "/api/trade/data/items", …}</c>) overrides the guessed data mapping
 /// without a rebuild.
 /// </summary>
-sealed class MarketPanel(IModContext mod, Func<int> port, MarketPurchases purchases)
+sealed class MarketPanel(IModContext mod, Func<int> port, MarketPurchases purchases, Func<string> language)
 {
     public static readonly ushort[] Requests = [0x01da, 0x01dc, 0x01e0, 0x01e2, 0x01e4, 0x01e6, 0x01e8, 0x01ea, 0x01ec];
-    static readonly string MapFile = Path.Combine("data", "mods", "le-trade-bridge", "market-map.json");
+    static readonly string MapFile = BridgePaths.MarketMap;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
     static readonly Lazy<IReadOnlyDictionary<string, string>> MarketLabelTranslations = new(LoadMarketLabelTranslations);
     static readonly Lazy<MarketItemLexicon> MarketItemNames = new(LoadMarketItemLexicon);
@@ -145,7 +145,8 @@ sealed class MarketPanel(IModContext mod, Func<int> port, MarketPurchases purcha
             if (!r.IsSuccessStatusCode)
             {
                 string why = (string?)target?["error"] ?? $"LE.trade answered {(int)r.StatusCode}";
-                await PlayerOf(player).Tell($"LE.trade 原因：{why}");
+                bool zh = BridgeLocale.IsChinese(language());
+                await PlayerOf(player).Tell(BridgeLocale.Pick(zh, $"LE.trade: {why}", $"LE.trade 原因：{why}"));
                 return "{\"error\":{\"code\":1,\"message\":\"" + JsonEncodedText.Encode(why) + "\"}}";
             }
         }
@@ -154,7 +155,11 @@ sealed class MarketPanel(IModContext mod, Func<int> port, MarketPurchases purcha
         target["who"] = CharacterName(player);
         var (ok, message) = purchases.Travel(target);
         mod.Log($"market: travel {token}: {message}");
-        if (!ok) await PlayerOf(player).Tell($"LE.trade 消息：{message}");
+        if (!ok)
+        {
+            bool zh = BridgeLocale.IsChinese(language());
+            await PlayerOf(player).Tell(BridgeLocale.Pick(zh, $"LE.trade: {message}", $"LE.trade 消息：{message}"));
+        }
         return ok ? "{\"success\":true}" : "{\"error\":{\"code\":1,\"message\":\"" + JsonEncodedText.Encode(message) + "\"}}";
     }
 
@@ -172,7 +177,7 @@ sealed class MarketPanel(IModContext mod, Func<int> port, MarketPurchases purcha
     /// settings change) before it answers an empty list.</summary>
     static readonly TimeSpan StartupWait = TimeSpan.FromSeconds(120);
 
-    static readonly string MarketDataCacheDirectory = Path.Combine("data", "mods", "le-trade-bridge", "market-data-cache");
+    static readonly string MarketDataCacheDirectory = BridgePaths.MarketDataCache;
     readonly Lazy<string> MarketDataCacheTag = new(() => FindMarketDataCacheTag(mod.Folder));
 
     /// <summary>These three tables are game data, not stock: use the last response from this exact server bundle at
@@ -227,8 +232,9 @@ sealed class MarketPanel(IModContext mod, Func<int> port, MarketPurchases purcha
         }
     }
 
-    static string TranslateMarketData(ushort id, string json) =>
-        id == 0x01e0 ? TranslateMarketFilterLabels(json)
+    string TranslateMarketData(ushort id, string json) =>
+        !BridgeLocale.IsChinese(language()) ? json
+        : id == 0x01e0 ? TranslateMarketFilterLabels(json)
         : id == 0x01da ? TranslateMarketItemNames(json)
         : id == 0x01dc ? TranslateMarketStats(json)
         : json;

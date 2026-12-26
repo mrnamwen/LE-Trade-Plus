@@ -188,8 +188,8 @@ const priceOf = (id: string, name: string): { src: string; price: number[] } | n
 }
 for (const b of bases) {
   const key = groupOf(b)
-  if (!key || seen.has(`${key}|${b.name}`)) continue
-  seen.add(`${key}|${b.name}`)
+  if (!key || seen.has(`${key}|${b.id}`)) continue
+  seen.add(`${key}|${b.id}`)
   const icon = iconOf.get(b.name) ?? emberImage.get(b.name) ?? watchIcon.get(b.name) ?? gameArt(b.dds)
   entries.push({ id: b.id, name: b.name, group: key, w: b.w, h: b.h, icon, ilvl: g(key).level ?? Math.max(1, b.drop), ...(priceOf(b.id, b.name) ?? { src: '', price: [] }) })
 }

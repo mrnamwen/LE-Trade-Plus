@@ -28,7 +28,7 @@ function asGame(item: Item): GameItem {
     fractured: explicits.filter(m => m.fractured).length, stack: 1,
     influences: Object.keys(item.influences ?? {}), sockets: item.sockets ?? [],
     mods: [
-      ...(item.enchants ?? []).map(m => ({ id: m.id, section: 'enchant' as const, values: m.values })),
+      ...(item.enchants ?? []).map(m => ({ id: m.id, section: 'enchant' as const, values: m.id === 'JewelExpansionPassiveNodes' && m.values.length ? [m.values[0] + 1, ...m.values.slice(1)] : m.values })),
       ...(item.implicits ?? []).map(m => ({ id: m.id, section: 'implicit' as const, values: m.values })),
       ...explicits.map(m => ({ id: m.id, section: 'explicit' as const, values: m.values })),
     ],

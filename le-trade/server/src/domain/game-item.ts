@@ -2,7 +2,8 @@
 // becomes an LE.trade Item: the same lines, trade ids, properties and stats a generated item has, so search and Fair Value
 // work on it. The inverse of item-spec.ts (toGiveSpec).
 import { asSection, sectionLines, slotOf } from './generator.ts'
-import { affixRules, baseTier, catalogBases, effectOf, withEffect, catalogMods, computeProps, computeStats, pools, renderMod, uniqueByName, veiledMods, type CatalogMod } from './catalog.ts'
+import { affixRules, baseTier, catalogBases, catalogUniques, effectOf, withEffect, catalogMods, computeProps, computeStats, pools, renderMod, uniqueByName, veiledMods, type CatalogMod } from './catalog.ts'
+import { gemByName, gemItem } from './gems.ts'
 import { miscEntry, miscItem } from './misc.ts'
 import type { Item, ItemMod } from './types.ts'
 
@@ -15,6 +16,8 @@ export interface GameItem {
   /** The first this many explicit mods are fractured. */
   fractured: number
   stack: number
+  /** Skill gem level (from experience), null/undefined for non-gems. */
+  gemLevel?: number | null
   influences: string[]
   /** Socket groups, e.g. ["RGB", "G"]. */
   sockets: string[]
@@ -28,6 +31,13 @@ const veiledById = new Map(veiledMods.map(v => [v.id, v]))
 
 /** An LE.trade Item with this id from a Merchant Tab item; throws GameItemError for what LE.trade does not trade. */
 export function fromGameItem(g: GameItem, id: string): Item {
+  // Skill and support gems (MerchantShops.Describe sends gemLevel).
+  if (g.gemLevel != null || (g.base && g.base.startsWith('Metadata/Items/Gems/'))) {
+    const gemName = g.name ?? g.baseName ?? ''
+    const gem = gemByName.get(gemName) ?? (g.base ? gemByName.get(g.baseName ?? '') : undefined)
+    if (!gem) throw new GameItemError(`${gemName || g.base || 'gem'}: LE.trade does not trade this gem`)
+    return { ...gemItem(gem, Math.max(1, g.gemLevel ?? 1), g.quality, g.corrupted), id }
+  }
   // Corpses, embers, fragments, logbooks ... (misc.ts): priced by base (a unique relic by its name), contents not read.
   const misc = g.base ? miscEntry(g.base, g.rarity === 'unique' ? g.name : undefined) : undefined
   if (misc) return miscItem(misc, id, g.ilvl || misc.ilvl)
@@ -36,7 +46,10 @@ export function fromGameItem(g: GameItem, id: string): Item {
   // Maps: tier from the base ("Map (Tier 7)"); the blight implicit makes it a Blighted / Blight-ravaged map (maps.ts).
   const blight = g.mods.some(m => m.id === 'UberInfectedMap__') ? 'ravaged' as const : g.mods.some(m => m.id === 'InfectedMap') ? 'blighted' as const : undefined
   if (blight) g = { ...g, mods: g.mods.filter(m => m.id !== 'InfectedMap' && m.id !== 'UberInfectedMap__') }
-  const unique = g.rarity === 'unique' ? uniqueByName.get((g.name ?? '').replace(/^Foulborn /, '')) : undefined
+  const uName = (g.name ?? '').replace(/^Foulborn /, '')
+  const unique = g.rarity === 'unique'
+    ? catalogUniques.find(u => u.name === uName && u.base === base.name) ?? uniqueByName.get(uName)
+    : undefined
   const crafted = new Set((base.crafted ? pools[base.crafted] ?? [] : []).map(e => e.mod))
   // Experimental bases: the game stores raw rolls; the tooltip (and trade) shows them with the base's mod effect.
   const rules = affixRules(base.implicits)
@@ -68,9 +81,11 @@ export function fromGameItem(g: GameItem, id: string): Item {
     const c = base.cluster
     if (!c) return null
     if (m.id === 'JewelExpansionPassiveNodes') {
-      const theme = c.themes.find(t => t.row === m.values[0])
+      // LocalExile stores 1-based PassiveTreeExpansionSkills row (row + 1, 0 = none); bases.json themes use 0-based row.
+      const row = (m.values[0] ?? 0) - 1
+      const theme = c.themes.find(t => t.row === row)
       const n = m.values[1] ?? 0
-      return { id: m.id, name: '', kind: 'implicit', tier: 0, level: 1, values: m.values, lines: [
+      return { id: m.id, name: '', kind: 'implicit', tier: 0, level: 1, values: [row, n], lines: [
         { text: `Adds ${n} Passive Skills`, ...(c.passivesTrade ? { trade: c.passivesTrade, value: n } : {}) },
         ...(theme?.lines ?? []).map((l, i) => ({ text: l, ...(i === 0 && theme!.trade ? { trade: theme!.trade, value: 1 } : {}) })),
       ] }
@@ -95,6 +110,29 @@ export function fromGameItem(g: GameItem, id: string): Item {
   const eldritch = implicits.some(m => { const gen = catalogMods.get(m.id)?.generation; return gen === 28 || gen === 29 })
 
   const category = unique?.category ?? base.category
+  // Resolve unique variant (crucial for Forbidden Flame / Flesh pricing and multi-variant uniques).
+  let variant: string | undefined
+  if (unique) {
+    if (unique.name === 'Forbidden Flame' || unique.name === 'Forbidden Flesh') {
+      for (const m of mods) {
+        for (const l of m.lines) {
+          const hit = /^Allocates (.+?) if you have the matching modifier/i.exec(l.text)
+          if (hit) { variant = hit[1]; break }
+        }
+        if (variant) break
+      }
+    } else if (unique.variants?.length) {
+      const modIds = new Set(g.mods.map(m => m.id))
+      let best: { name: string; score: number } | undefined
+      for (const v of unique.variants) {
+        const vMods = v.mods.map(x => typeof x === 'string' ? x : x.mod)
+        if (!vMods.length) continue
+        const score = vMods.filter(id => modIds.has(id)).length
+        if (score > 0 && (!best || score > best.score)) best = { name: v.name, score }
+      }
+      if (best) variant = best.name
+    }
+  }
   const magicName = [mods.find(m => m.kind === 'prefix')?.name, base.name, mods.find(m => m.kind === 'suffix')?.name].filter(Boolean).join(' ')
   const name = g.rarity === 'normal' ? base.name : g.rarity === 'magic' ? magicName : g.name ?? base.name
   const reqLevel = Math.max(base.dropLevel, ...mods.map(m => Math.floor(m.level * 0.8)))
@@ -103,6 +141,7 @@ export function fromGameItem(g: GameItem, id: string): Item {
   const item: Item = {
     id, name, baseType: base.name, class: base.class, category,
     slot: g.rarity === 'unique' ? 'unique' : slotOf(category), rarity: g.rarity,
+    ...(variant ? { variant } : {}),
     ilvl: g.ilvl, w: unique?.w ?? base.w, h: unique?.h ?? base.h, meta: false, icon: unique?.icon ?? base.icon,
     implicits, mods,
     ...(g.identified ? {} : { identified: false as const }),

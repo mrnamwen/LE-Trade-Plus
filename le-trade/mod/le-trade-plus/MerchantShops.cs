@@ -11,7 +11,7 @@ namespace LeTrade.Bridge;
 
 /// <summary>
 /// ASYNC-TRADE.md phase A: what lies in each character's Merchant Tab (LocalExile's async-trade stash, ADR 0005) goes to
-/// LE.trade as a snapshot per account and league, <c>data/mods/le-trade-bridge/merchant/&lt;account&gt;@&lt;league&gt;.json</c>, written whenever it
+/// LE.trade as a snapshot per account and league, <c>data/mods/le-trade-plus/merchant/&lt;account&gt;@&lt;league&gt;.json</c>, written whenever it
 /// changes. LE.trade turns the priced items into Listings and drops the ones that left. A snapshot stays when its character
 /// logs out, so the Listings stay buyable (offline sales). Read on the character's own connection tick, once a second.
 /// </summary>
@@ -21,7 +21,7 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
     /// <summary>Items priced "Autoprice" that LE.trade was already asked about ("account@league/itemId"); forgotten once the
     /// item has another note, so picking Autoprice again prices it again.</summary>
     readonly ConcurrentDictionary<string, byte> _autoTried = new(StringComparer.OrdinalIgnoreCase);
-    public static readonly string Folder = Path.Combine("data", "mods", "le-trade-bridge", "merchant");
+    public static readonly string Folder = BridgePaths.Merchant;
     static readonly JsonSerializerOptions Compact = new() { WriteIndented = false };
 
     readonly ConcurrentDictionary<string, long> _lastRead = new(StringComparer.OrdinalIgnoreCase);
@@ -106,7 +106,7 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
                 continue;
             }
             if (trade.SetItemNote(tab, id, note) is not { } priced) continue;
-            await SendTabChange(player, trade, tab, [priced.Id], [priced], $"le-trade-bridge: auto price \"{note}\" on item {id}");
+            await SendTabChange(player, trade, tab, [priced.Id], [priced], $"le-trade-plus: auto price \"{note}\" on item {id}");
             mod.Log($"merchant tab of {key}: auto price \"{note}\" on item {id}");
         }
     }
@@ -145,7 +145,7 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
                     && now - pending.At < CursorNoteMs && trade.SetItemNote(tab, placed.Id, pending.Note) is { } priced)
                 {
                     placed = priced;
-                    await SendTabChange(player, trade, tab, [priced.Id], [priced], $"le-trade-bridge: price \"{pending.Note}\" kept on item {priced.Id}");
+                    await SendTabChange(player, trade, tab, [priced.Id], [priced], $"le-trade-plus: price \"{pending.Note}\" kept on item {priced.Id}");
                     mod.Log($"merchant tab of {key}: kept the price \"{pending.Note}\" set on the cursor for item {priced.Id}");
                 }
                 var item = placed.Item;

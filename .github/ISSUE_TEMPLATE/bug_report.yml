@@ -1,17 +1,17 @@
 name: Bug report
-description: Something in LE.trade does not work (site, market, or the le-trade-bridge mod)
+description: Something in LE.trade Plus does not work (site, market, or the le-trade-plus mod)
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing LE.trade. Please check "Known limits" in the README and the open issues first.
+        Thanks for testing LE.trade Plus. Please check "Known limitations" in the README and the open issues first.
   - type: input
     id: letrade_version
     attributes:
-      label: LE.trade version
-      placeholder: "0.2.2"
+      label: LE.trade Plus version
+      placeholder: "0.5.0"
     validations:
       required: true
   - type: input
@@ -19,7 +19,7 @@ body:
     attributes:
       label: LocalExile version
       description: As shown in release.json or Waypoint
-      placeholder: "0.7.2-dev (main 167e6166c)"
+      placeholder: "0.10.0-beta"
     validations:
       required: true
   - type: dropdown

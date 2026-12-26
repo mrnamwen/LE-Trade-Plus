@@ -1,26 +1,31 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- The client half for LECE (LocalExile Client Extender): price check (Ctrl+D) and price menu (F8) in LECE's ImGui overlay. Built beside
-       the bridge (same output folder) when the LECE SDK is there; LECEs client host loads it from Client\Mods\le-trade-bridge\. -->
+       the bridge (same output folder) when the LECE SDK is there; LECE's client host loads it from Client/Mods/le-trade-plus/. -->
   <PropertyGroup>
-    <ModId>le-trade-bridge</ModId>
-    <AssemblyName>le-trade-bridge.Client</AssemblyName>
-    <OutputPath>$(LocalExileDir)Mods\Binaries\$(ModId)\</OutputPath>
+    <ModId>le-trade-plus</ModId>
+    <AssemblyName>le-trade-plus.Client</AssemblyName>
+    <OutputPath>$(LocalExileDir)Mods/Binaries/$(ModId)/</OutputPath>
     <OutputPath Condition="'$(ModOutput)' != ''">$(ModOutput)</OutputPath>
+    <ClientSdkVersion Condition="'$(ClientSdkVersion)' == ''">1.9.0</ClientSdkVersion>
+    <RestoreAdditionalProjectSources Condition="'$(ClientSdkFeed)' != ''">$(ClientSdkFeed)</RestoreAdditionalProjectSources>
   </PropertyGroup>
   <ItemGroup>
     <!-- Only the client SDK: the server assemblies of Directory.Build.props do not exist in the game client. -->
     <Reference Remove="@(Reference)" />
-    <Reference Include="LocalExile.Client.Sdk" HintPath="$(LeceSdk)" Private="false" />
+    <ProjectReference Remove="@(ProjectReference)" />
+    <PackageReference Include="LocalExile.Client.Sdk" Version="$(ClientSdkVersion)" PrivateAssets="all" ExcludeAssets="runtime" Condition="'$(ClientSdkFeed)' != ''" />
+    <Reference Include="LocalExile.Client.Sdk" HintPath="$(LeceSdk)" Private="false" Condition="'$(ClientSdkFeed)' == ''" />
     <None Remove="mod.json" />
     <EmbeddedResource Include="autoprice-icon.dds" LogicalName="autoprice-icon.dds" />
     <EmbeddedResource Include="localization/NotoSansSC-Regular.ttf" LogicalName="le-trade-zh.NotoSansSC-Regular.ttf" />
   </ItemGroup>
-  <!-- The client half as LECE loads it: <output>\client\ holds the DLL and the bridge's mod.json without its server dependencies (the client loader would refuse them). A build
-       into a LocalExile folder (no ModOutput) also puts it into <LocalExile>\Client\Mods\le-trade-bridge\. -->
+  <!-- The client half as LECE loads it: <output>/client/ holds the DLL and the bridge's mod.json without its server dependencies (the client loader would refuse them). A build
+       into a LocalExile folder (no ModOutput) also puts it into <LocalExile>/Client/Mods/le-trade-plus/. -->
   <Target Name="LeceClientFolder" AfterTargets="Build">
     <PropertyGroup>
-      <ClientDir>$(OutputPath)client\</ClientDir>
-      <ClientManifest>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)..\le-trade-bridge\mod.json')), '"depends":\s*\[[^\]]*\]', '"depends": []'))</ClientManifest>
+      <ClientDir>$(OutputPath)client/</ClientDir>
+      <BridgeManifestPath>$([System.IO.Path]::Combine('$(MSBuildThisFileDirectory)', '..', 'le-trade-plus', 'mod.json'))</BridgeManifestPath>
+      <ClientManifest>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(BridgeManifestPath)')), '"depends":\s*\[[^\]]*\]', '"depends": []'))</ClientManifest>
     </PropertyGroup>
     <Copy SourceFiles="$(OutputPath)$(AssemblyName).dll" DestinationFolder="$(ClientDir)" SkipUnchangedFiles="true" />
     <WriteLinesToFile File="$(ClientDir)mod.json" Lines="$(ClientManifest)" Overwrite="true" WriteOnlyWhenDifferent="true" />
@@ -28,6 +33,6 @@
       <ClientFiles Include="$(ClientDir)*" />
     </ItemGroup>
     <Copy Condition="'$(ModOutput)' == '' and '$(LocalExileRoot)' != ''" SourceFiles="@(ClientFiles)"
-          DestinationFolder="$(LocalExileDir)Client\Mods\$(ModId)\" SkipUnchangedFiles="true" />
+          DestinationFolder="$(LocalExileDir)Client/Mods/$(ModId)/" SkipUnchangedFiles="true" />
   </Target>
 </Project>

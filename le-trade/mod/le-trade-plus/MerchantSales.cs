@@ -12,12 +12,12 @@ namespace LeTrade.Bridge;
 /// account's Merchant Tab with LocalExile's own async-trade storage (ADR 0005): the item leaves the tab, the price goes to
 /// the Earnings in the Price Note's currency, and the sale enters the Sales History. That works while the seller is offline
 /// (the stash is the account's, not the connection's). What the seller's client must see (the tab change, the history line,
-/// the new Earnings, "… has sold for …") waits in <c>data/mods/le-trade-bridge/notices/</c> and goes out on that character's own tick,
+/// the new Earnings, "… has sold for …") waits in <c>data/mods/le-trade-plus/notices/</c> and goes out on that character's own tick,
 /// at once when online, else at the next login.
 /// </summary>
 sealed class MerchantSales(IModContext mod, PriceNotes notes)
 {
-    static readonly string NoticeFolder = Path.Combine("data", "mods", "le-trade-bridge", "notices");
+    static readonly string NoticeFolder = BridgePaths.Notices;
     readonly ConcurrentDictionary<string, Lock> _noticeLocks = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>One sale to tell the seller's client about.</summary>
@@ -121,7 +121,7 @@ sealed class MerchantSales(IModContext mod, PriceNotes notes)
         foreach (var n in pending)
         {
             if (n.Tab >= 0 && n.Tab < trade.Count)
-                await SendTabChange(player, trade, n.Tab, [n.ItemId], [], $"le-trade-bridge: {n.ItemName} sold, leaves Merchant Tab {n.Tab}");
+                await SendTabChange(player, trade, n.Tab, [n.ItemId], [], $"le-trade-plus: {n.ItemName} sold, leaves Merchant Tab {n.Tab}");
             await me.Tell(n.Text ?? $"{n.ItemName} has sold for {n.Price}.");
         }
         // The history and the balance as they are now (the client keeps its own copy of the history once loaded).

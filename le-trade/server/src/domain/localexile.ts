@@ -71,14 +71,17 @@ export class WaypointToolsGiver implements ItemGiver {
   }
 }
 
+/** Mod folder id under data/mods/ (defaults to le-trade-plus; overridden by LE_MOD_ID). */
+const MOD_ID = process.env.LE_MOD_ID || 'le-trade-plus'
+
 /**
- * P5 step 3: LE.trade's own mod, le-trade-bridge (le-trade/mod/le-trade-bridge): the same file protocol under
- * data/mods/le-trade-bridge/ (requests/, replies/), plus events/ for what happens in game (Faustus's shop, ASYNC-TRADE.md).
+ * P5 step 3: LE.trade Plus's bridge mod (le-trade/mod/le-trade-plus): the same file protocol under
+ * data/mods/<MOD_ID>/ (requests/, replies/), plus events/ for what happens in game (Faustus's shop, ASYNC-TRADE.md).
  */
 export class BridgeClient {
   private readonly dir: string
   constructor(localExileDir: string, private timeoutMs = 5_000, private pollMs = 50) {
-    this.dir = join(localExileDir, 'data', 'mods', 'le-trade-bridge')
+    this.dir = join(localExileDir, 'data', 'mods', MOD_ID)
   }
 
   /** The mod's loaded.json when a running Gateway serves it, else null. */
@@ -91,7 +94,7 @@ export class BridgeClient {
 
   /** Sends one request and waits for the reply; ok false with a reason when the mod is not there or does not answer. */
   async request<T = unknown>(action: string, body: Record<string, unknown> = {}): Promise<{ ok: boolean; message: string; data?: T }> {
-    if (!(await this.loaded())) return { ok: false, message: 'le-trade-bridge mod not loaded (LocalExile not running?)' }
+    if (!(await this.loaded())) return { ok: false, message: `${MOD_ID} mod not loaded (LocalExile not running?)` }
     const id = randomUUID()
     const requests = join(this.dir, 'requests'), reply = join(this.dir, 'replies', `${id}.json`)
     await mkdir(requests, { recursive: true })
@@ -109,7 +112,7 @@ export class BridgeClient {
       await new Promise(res => setTimeout(res, this.pollMs))
     }
     await rm(join(requests, `${id}.json`), { force: true })
-    return { ok: false, message: 'le-trade-bridge did not answer in time' }
+    return { ok: false, message: `${MOD_ID} did not answer in time` }
   }
 
   ping() { return this.request<{ version: string; gatewayPid: number; inGame: string[] }>('ping') }
@@ -126,7 +129,7 @@ export class MerchantFeed {
 
   constructor(localExileDir: string, private sync: (s: MerchantSnapshot) => { listed: number; skipped: string[] },
     private dropExcept: (keys: Set<string>) => number, private log: (m: string) => void = () => {}) {
-    this.dir = join(localExileDir, 'data', 'mods', 'le-trade-bridge', 'merchant')
+    this.dir = join(localExileDir, 'data', 'mods', MOD_ID, 'merchant')
   }
 
   /** Reads every snapshot once (dropping Listings without one), then follows changes every `intervalMs`. */
@@ -178,7 +181,7 @@ export class StashFeed {
   private timer: NodeJS.Timeout | null = null
 
   constructor(localExileDir: string, private take: (s: StashSnapshot) => void, private log: (m: string) => void = () => {}) {
-    this.dir = join(localExileDir, 'data', 'mods', 'le-trade-bridge', 'stash')
+    this.dir = join(localExileDir, 'data', 'mods', MOD_ID, 'stash')
   }
 
   async start(intervalMs = 1000): Promise<void> {
@@ -231,7 +234,7 @@ export class GamePlayers {
   private cache: { mtime: number; players: GamePlayer[] } | null = null
 
   constructor(localExileDir: string, private bridge: BridgeClient) {
-    this.file = join(localExileDir, 'data', 'mods', 'le-trade-bridge', 'players.json')
+    this.file = join(localExileDir, 'data', 'mods', MOD_ID, 'players.json')
   }
 
   async all(): Promise<GamePlayer[]> {
@@ -262,7 +265,7 @@ export class EventFeed {
   private timer: NodeJS.Timeout | null = null
 
   constructor(localExileDir: string, private take: (e: { type: string } & Record<string, unknown>) => void, private log: (m: string) => void = () => {}) {
-    this.dir = join(localExileDir, 'data', 'mods', 'le-trade-bridge', 'events')
+    this.dir = join(localExileDir, 'data', 'mods', MOD_ID, 'events')
   }
 
   start(intervalMs = 1000): void {

@@ -56,6 +56,15 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
         return Task.FromResult(false);
     }
 
+    /// <summary>Whether <paramref name="player"/> is inside the Market Hideout or a seller hideout they are visiting,
+    /// where LocalExile 0.10.0-beta needs the transient <c>CanSeeFaustusInHideout</c> quest flag (QF 3509).</summary>
+    public bool NeedsFaustusFlag(Player player)
+    {
+        if (string.Equals(player.InstanceOwner, MarketOwner, StringComparison.OrdinalIgnoreCase)) return true;
+        return _visits.TryGetValue(CharacterName(player), out var visit)
+            && string.Equals(player.InstanceOwner, visit.Kind == "market" ? MarketOwner : visit.Owner, StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>ClientReady: LocalExile's hideout NPC filter uses the real owner's character/account, so it
     /// finds no unlocks for the virtual Market Hideout owner, and a player seller may never have unlocked
     /// Faustus. Supply the one NPC this bridge needs for the current buyer only. The normal host-generated
@@ -64,27 +73,36 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
     {
         if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
         string name = CharacterName(player);
-        if (!_visits.TryGetValue(name, out var visit)) return;
-        string owner = visit.Kind == "market" ? MarketOwner : visit.Owner;
+        bool isMarket = string.Equals(player.InstanceOwner, MarketOwner, StringComparison.OrdinalIgnoreCase);
+        if (!_visits.TryGetValue(name, out var visit))
+        {
+            if (!isMarket) return;
+        }
+        string owner = visit is null ? MarketOwner : visit.Kind == "market" ? MarketOwner : visit.Owner;
         if (!string.Equals(player.InstanceOwner, owner, StringComparison.OrdinalIgnoreCase)) return;
         lock (player.Npcs)
             if (player.Npcs.Values.Any(n => n.Npc.Id.Contains("Faustus", StringComparison.Ordinal))) return;
         var scene = global::Game.HideoutFurniture(player);
         var placement = scene?.Npcs.FirstOrDefault(n => n.Id.Contains("VillageFaustusHideout", StringComparison.Ordinal))
             ?? scene?.Npcs.FirstOrDefault(n => n.Id.Contains("Faustus", StringComparison.Ordinal));
-        if (placement is null)
+        if (placement is not null && Npcs.Place(placement) is { Supported: true } placedNpc)
         {
-            mod.Log($"LE.trade: no Faustus placement for {name} in {player.Layout.Id} (owner {owner})");
+            await global::Game.SpawnNpc(player, placedNpc, placement.X, placement.Y, placement.Rotation);
+            RememberFaustus(player.Layout.Hash, owner, (placement.X, placement.Y));
+            mod.Log($"LE.trade Plus: spawned Faustus for {name} in {player.Layout.Id} (owner {owner}) at ({placement.X}, {placement.Y})");
             return;
         }
-        if (Npcs.Place(placement) is not { Supported: true } npc)
+        // Fallback when the hideout layout has no Faustus placement (e.g. seller removed him): spawn Faustus beside the buyer.
+        if (Npcs.Find("Metadata/NPC/League/Kalguur/VillageFaustusHideout") is not { Supported: true } fallbackNpc)
         {
-            mod.Log($"LE.trade: Faustus placement for {name} in {player.Layout.Id} is unsupported");
+            mod.Log($"LE.trade Plus: Faustus NPC definition unavailable for {name} in {player.Layout.Id} (owner {owner})");
             return;
         }
-        await global::Game.SpawnNpc(player, npc, placement.X, placement.Y, placement.Rotation);
-        RememberFaustus(player.Layout.Hash, owner, (placement.X, placement.Y));
-        mod.Log($"LE.trade: spawned Faustus for {name} in {player.Layout.Id} (owner {owner}) at ({placement.X}, {placement.Y})");
+        var at = player.Walk.Position(AreaTime(player));
+        int fx = at.X + 3, fy = at.Y + 3;
+        await global::Game.SpawnNpc(player, fallbackNpc, fx, fy, 0f);
+        RememberFaustus(player.Layout.Hash, owner, (fx, fy));
+        mod.Log($"LE.trade Plus: spawned fallback Faustus for {name} in {player.Layout.Id} (owner {owner}) at ({fx}, {fy})");
     }
 
     readonly ConcurrentDictionary<OpenShop, Dictionary<uint, Entry>> _windows = new(ReferenceEqualityComparer.Instance);
@@ -138,7 +156,7 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
                     : new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true) { InstanceOwner = ownerName };
                 _departed[name] = player;
                 _generated.TryRemove(name, out _); // the next 0x007d is the hideout's
-                await ChangeArea(player, transfer, $"le-trade-bridge: travel to {ownerName}'s {hideout.Name}" + (at is { } c ? $", beside Faustus at ({c.X}, {c.Y})" : ""));
+                await ChangeArea(player, transfer, $"le-trade-plus: travel to {ownerName}'s {hideout.Name}" + (at is { } c ? $", beside Faustus at ({c.X}, {c.Y})" : ""));
                 return;
             }
         }
@@ -275,7 +293,7 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
 
     // ---- Where Faustus stands ----
 
-    static readonly string FaustusFile = Path.Combine("data", "mods", "le-trade-bridge", "faustus-cells.json");
+    static readonly string FaustusFile = BridgePaths.FaustusCells;
     readonly Lock _faustusLock = new();
 
     static string FaustusKey(ushort area, string owner) => $"{area:x4}@{owner.ToLowerInvariant()}";
@@ -428,7 +446,7 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
     // finite (a vendor stock of our own, VendorStock.State under StockKey), so a bought one also leaves the window. On the
     // buyer's next tick this class sees which offers are gone and carries out the seller's side.
 
-    const string StockKey = "le-trade.window";
+    const string StockKey = "le-trade-plus.window";
 
     /// <summary>Makes the window's offers finite: one unsold token each in the buyer's vendor stock (VendorStock.Consume).</summary>
     static Dictionary<uint, Guid> Finite(Player player, IEnumerable<InventoryItem> items)

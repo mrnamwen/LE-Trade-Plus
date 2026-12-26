@@ -1,13 +1,11 @@
 <Project>
-  <!-- LE.trade's mods: mod/<id>/<id>.csproj builds into a LocalExile folder's Mods/Binaries/<id>/, where a running Gateway
-       (re)loads it (LocalExile Agents/docs/dev/modding.md). Compiled against that installation's own server assemblies, so
-       the mod matches the release it runs in. LocalExileRoot: the LocalExile folder (default the 3.29.0 release);
-       pass -p:LocalExileRoot=<path> for another. -->
+  <!-- LE.trade Plus mods: mod/<id>/<id>.csproj builds against a LocalExile installation (packaged release with app/*.dll)
+       or a LocalExile source checkout (src/GameServer.* + Modules/Core/*). Pass -p:LocalExileRoot=<path> to choose one. -->
   <PropertyGroup>
     <LocalExileRoot Condition="'$(LocalExileRoot)' == ''">C:\Games\LocalExile 3.29.0\LocalExile</LocalExileRoot>
     <LocalExileDir>$([MSBuild]::EnsureTrailingSlash('$(LocalExileRoot)'))</LocalExileDir>
     <ModId>$(MSBuildProjectName.ToLowerInvariant())</ModId>
-    <!-- LECE's client SDK (built from LocalExile-ClientExtender), for the client half le-trade-client. -->
+    <!-- LECE's client SDK: either a DLL path (-p:LeceSdk=...) or a local NuGet feed (-p:ClientSdkFeed=...). -->
     <LeceSdk Condition="'$(LeceSdk)' == ''">E:\LocalExile\lece\repo\src\LocalExile.Client.Sdk\bin\Release\net10.0\LocalExile.Client.Sdk.dll</LeceSdk>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -15,17 +13,31 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <LangVersion>latest</LangVersion>
     <AssemblyName>$(ModId)</AssemblyName>
-    <OutputPath>$(LocalExileDir)Mods\Binaries\$(ModId)\</OutputPath>
+    <OutputPath>$(LocalExileDir)Mods/Binaries/$(ModId)/</OutputPath>
     <OutputPath Condition="'$(ModOutput)' != ''">$(ModOutput)</OutputPath>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <GenerateDependencyFile>false</GenerateDependencyFile>
+    <LocalExileIsPackaged Condition="Exists('$(LocalExileDir)app/GameServer.Modding.dll')">true</LocalExileIsPackaged>
+    <LocalExileIsSource Condition="'$(LocalExileIsPackaged)' != 'true' and Exists('$(LocalExileDir)src/GameServer.Modding/GameServer.Modding.csproj')">true</LocalExileIsSource>
   </PropertyGroup>
+
+  <ItemGroup Condition="'$(LocalExileIsPackaged)' == 'true'">
+    <Reference Include="GameServer.Modding" HintPath="$(LocalExileDir)app/GameServer.Modding.dll" Private="false" />
+    <Reference Include="GameServer.Gateway" HintPath="$(LocalExileDir)app/GameServer.Gateway.dll" Private="false" />
+    <Reference Include="GameServer.Core" HintPath="$(LocalExileDir)app/GameServer.Core.dll" Private="false" />
+    <Reference Include="GameServer.Storage" HintPath="$(LocalExileDir)app/GameServer.Storage.dll" Private="false" />
+    <Reference Include="Game" HintPath="$(LocalExileDir)Modules/Core/Game/bin/game.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(LocalExileIsSource)' == 'true'">
+    <ProjectReference Include="$(LocalExileDir)src/GameServer.Modding/GameServer.Modding.csproj" Private="false" />
+    <ProjectReference Include="$(LocalExileDir)src/GameServer.Gateway/GameServer.Gateway.csproj" Private="false" />
+    <ProjectReference Include="$(LocalExileDir)src/GameServer.Core/GameServer.Core.csproj" Private="false" />
+    <ProjectReference Include="$(LocalExileDir)src/GameServer.Storage/GameServer.Storage.csproj" Private="false" />
+    <ProjectReference Include="$(LocalExileDir)Modules/Core/Game/Game.csproj" Private="false" />
+  </ItemGroup>
+
   <ItemGroup>
-    <Reference Include="GameServer.Modding" HintPath="$(LocalExileDir)app\GameServer.Modding.dll" Private="false" />
-    <Reference Include="GameServer.Gateway" HintPath="$(LocalExileDir)app\GameServer.Gateway.dll" Private="false" />
-    <Reference Include="GameServer.Core" HintPath="$(LocalExileDir)app\GameServer.Core.dll" Private="false" />
-    <Reference Include="GameServer.Storage" HintPath="$(LocalExileDir)app\GameServer.Storage.dll" Private="false" />
-    <Reference Include="Game" HintPath="$(LocalExileDir)Modules\Core\Game\bin\game.dll" Private="false" />
     <None Include="mod.json" CopyToOutputDirectory="PreserveNewest" />
     <None Remove="README.md" />
   </ItemGroup>

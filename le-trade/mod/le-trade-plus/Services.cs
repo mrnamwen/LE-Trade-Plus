@@ -59,7 +59,7 @@ sealed class ServiceDesk(IModContext mod, MerchantSales sales, PriceNotes notes)
             if (stash.Find(itemId) is (int tab, _))
             {
                 if (stash.Take(tab, itemId) is null) return (false, "gone: the item could not be taken from your stash");
-                Later(player, p => SendTabChange(p, stash, tab, [itemId], [], $"le-trade-bridge: item {itemId} handed in from stash tab {tab}"));
+                Later(player, p => SendTabChange(p, stash, tab, [itemId], [], $"le-trade-plus: item {itemId} handed in from stash tab {tab}"));
             }
             else
             {
@@ -91,7 +91,7 @@ sealed class ServiceDesk(IModContext mod, MerchantSales sales, PriceNotes notes)
         Later(player, async p =>
         {
             foreach (var (tab, change) in paid.Tabs)
-                await SendTabChange(p, stash, tab, change.Removed, change.Changed, $"le-trade-bridge: {why}, stash tab {tab}");
+                await SendTabChange(p, stash, tab, change.Removed, change.Changed, $"le-trade-plus: {why}, stash tab {tab}");
         });
         return true;
     }

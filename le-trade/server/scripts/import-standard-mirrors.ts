@@ -102,7 +102,8 @@ function clusterEnchants(base: CatalogBase, lines: string[]): GameMod[] | string
   const rest = lines.filter(l => l !== socket && !/^Adds \d+ Passive/.test(l))
   const theme = c.themes.find(t => t.lines.length === rest.length && t.lines.every(l => rest.includes(l) || rest.includes(l.replace('Global ', ''))))
   if (!theme || !passives) return `cluster jewel theme: ${rest.join(' / ')}`
-  return [{ id: 'JewelExpansionPassiveNodes', section: 'enchant', values: [theme.row, passives] },
+  // LocalExile stores 1-based PassiveTreeExpansionSkills row (row + 1, 0 = none).
+  return [{ id: 'JewelExpansionPassiveNodes', section: 'enchant', values: [theme.row + 1, passives] },
     ...(socket && c.socketMod ? [{ id: c.socketMod, section: 'enchant' as const, values: [Number(/^\d+/.exec(socket)![0])] }] : [])]
 }
 

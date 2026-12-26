@@ -68,6 +68,11 @@ sealed partial class LeTradeServer
                 StopRecorded("process exited");
                 running = null;
             }
+            if (running is not null && !string.Equals(running.Language, _choices.Language, StringComparison.Ordinal))
+            {
+                UpdateRecordedLanguage(running);
+                running = running with { Language = _choices.Language };
+            }
 
             if (running is null)
             {

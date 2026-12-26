@@ -14,7 +14,7 @@ sealed record ServerChoices(bool Autostart, int Port, bool OpenBrowser, bool Lan
     int MaxOffers = 200000, int TickSeconds = 5, int RevalueMinutes = 10, bool FaustusExchange = true, int MarketSize = 4,
     int AltArtOneIn = 3333, int ReflectedOneIn = 1000, int BuggedOneIn = 35000, int FarmerPercent = 30, int CrafterPercent = 100,
     int MarketSpeed = 1, int ReasonMinChaos = 10, string Performance = "normal", int MemoryLimitMb = 0, int HistoryDays = 7,
-    bool ClientRateLimitOff = true, int MaxRestock = 0)
+    bool ClientRateLimitOff = true, int MaxRestock = 0, string Language = "auto")
 {
     /// <summary>What the Performance profile sets; Custom takes the advanced values as they are. The item limit
     /// (MaxOffers) only lowers a profile's items.</summary>
@@ -46,15 +46,15 @@ sealed record Tuned(int MaxOffers, int MarketSize, int TickSeconds, int RevalueM
 /// <summary>
 /// Starts the LE.trade server that ships in the mod's <c>server/</c> folder with LocalExile's own Node (ADR 0007), so the player
 /// needs no shell. It runs while the Gateway runs: a job object ends it with the Gateway, a crash included. A mod reload keeps
-/// a running server of the same bundle and settings (<c>data/mods/le-trade-bridge/server.json</c>), so the market does not restart on
+/// a running server of the same bundle and settings (<c>data/mods/le-trade-plus/server.json</c>), so the market does not restart on
 /// every build.
 /// </summary>
 sealed partial class LeTradeServer
 {
-    static readonly string Root = Path.Combine("data", "mods", "le-trade-bridge");
-    static readonly string StateFile = Path.Combine(Root, "server.json");
+    static readonly string Root = BridgePaths.Root;
+    static readonly string StateFile = BridgePaths.ServerState;
     /// <summary>What the server keeps (database, icon mirror, log): LocalExile's place for a mod's data, which an update keeps.</summary>
-    static readonly string DataDir = Path.Combine("data", "mods", "le-trade-bridge");
+    static readonly string DataDir = BridgePaths.Root;
 
     readonly IModContext _mod;
     readonly ServerChoices _choices;
@@ -121,6 +121,7 @@ sealed partial class LeTradeServer
         info.ArgumentList.Add(_bundle);
         string here = Path.GetFullPath(".");
         info.Environment["LE_BRIDGE"] = "localexile";
+        info.Environment["LE_MOD_ID"] = BridgePaths.ModId;
         info.Environment["LE_LOCALEXILE_DIR"] = here;
         info.Environment["LE_DB"] = Path.GetFullPath(Path.Combine(DataDir, "le-trade.db"));
         info.Environment["LE_CDN_CACHE"] = Path.GetFullPath(Path.Combine(DataDir, "cdn-cache"));
@@ -163,7 +164,7 @@ sealed partial class LeTradeServer
         process.OutputDataReceived += (_, e) => log.Write(e.Data);
         process.ErrorDataReceived += (_, e) => log.Write(e.Data);
         process.EnableRaisingEvents = true;
-        process.Exited += (_, _) => log.Write($"[le-trade-bridge] server exited with code {SafeExitCode(process)}");
+        process.Exited += (_, _) => log.Write($"[le-trade-plus] server exited with code {SafeExitCode(process)}");
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         Record(process, hash);
@@ -197,7 +198,7 @@ sealed partial class LeTradeServer
         try { File.Delete(StateFile); } catch (IOException) { }
     }
 
-    sealed record ServerState(int Pid, DateTime Started, string Hash, int Port, bool Lan, string Tuning);
+    sealed record ServerState(int Pid, DateTime Started, string Hash, int Port, bool Lan, string Tuning, string Language);
 
     static ServerState? Recorded()
     {
@@ -206,12 +207,32 @@ sealed partial class LeTradeServer
             if (!File.Exists(StateFile) || JsonNode.Parse(File.ReadAllText(StateFile)) is not JsonObject json) return null;
             return new ServerState((int?)json["pid"] ?? 0,
                 DateTime.Parse((string?)json["started"] ?? "", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind).ToUniversalTime(),
-                (string?)json["bundle"] ?? "", (int?)json["port"] ?? 0, (bool?)json["lan"] ?? false, (string?)json["tuning"] ?? "");
+                (string?)json["bundle"] ?? "", (int?)json["port"] ?? 0, (bool?)json["lan"] ?? false, (string?)json["tuning"] ?? "",
+                (string?)json["language"] ?? "auto");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or FormatException or InvalidOperationException)
         {
             return null;
         }
+    }
+
+    void UpdateRecordedLanguage(ServerState running)
+    {
+        Directory.CreateDirectory(Root);
+        var json = new JsonObject
+        {
+            ["pid"] = running.Pid,
+            ["started"] = running.Started.ToString("O", CultureInfo.InvariantCulture),
+            ["bundle"] = running.Hash,
+            ["port"] = running.Port,
+            ["lan"] = running.Lan,
+            ["tuning"] = running.Tuning,
+            ["language"] = _choices.Language,
+            ["url"] = LocalUrl,
+        };
+        string temporary = StateFile + ".tmp";
+        File.WriteAllText(temporary, json.ToJsonString());
+        File.Move(temporary, StateFile, overwrite: true);
     }
 
     void Record(Process process, string hash)
@@ -225,6 +246,7 @@ sealed partial class LeTradeServer
             ["port"] = _choices.Port,
             ["lan"] = _choices.Lan,
             ["tuning"] = _choices.Tuning,
+            ["language"] = _choices.Language,
             ["url"] = LocalUrl,
         };
         string temporary = StateFile + ".tmp";
@@ -284,7 +306,7 @@ sealed partial class LeTradeServer
     /// </summary>
     internal static class Job
     {
-        const string Slot = "le-trade-bridge.server-job";
+        const string Slot = "le-trade-plus.server-job";
 
         public static void Assign(int pid, IModContext mod)
         {

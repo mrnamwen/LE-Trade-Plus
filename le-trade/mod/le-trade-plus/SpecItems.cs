@@ -73,7 +73,30 @@ static class SpecItems
             else warning = "no Originator implicit in LocalExile's data: shown without it";
         }
         if (item is null || uniqueName is null) return item;
-        if (global::Game.Uniques.Create(uniqueName, random) is { } unique)
+        // LocalExile's ItemCrafter.Build auto-injects normal cluster jewel enchantments (JewelExpansionPassiveNodes /
+        // JewelExpansionJewelNodes*) when building on a Cluster Jewel base. Unique cluster jewels (Voices, Megalomaniac,
+        // One With Nothing, etc.) must NOT receive unrequested enchantments.
+        var requestedEnchants = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (spec["mods"] is JsonArray specMods)
+            foreach (var sm in specMods)
+                if (string.Equals((string?)sm?["section"], "enchant", StringComparison.OrdinalIgnoreCase)
+                    && (string?)sm?["id"] is { Length: > 0 } eid)
+                    requestedEnchants.Add(eid);
+        if (item.Mods.Any(m => m.Section == ModSection.Enchant))
+        {
+            var filteredMods = item.Mods.Where(m => m.Section != ModSection.Enchant
+                || (Items.Mods.ByHash(m.Hash)?.Id is { } id && requestedEnchants.Contains(id))).ToList();
+            if (filteredMods.Count != item.Mods.Count) item = item with { Mods = filteredMods };
+        }
+        // Match multi-base uniques (Combat Focus, Grand Spectrum, Precursor's Emblem, etc.) by both name and base type.
+        string baseId = (string?)spec["base"] ?? "";
+        var baseName = Items.Find(baseId)?.Name ?? baseId;
+        Item? unique = (baseName.Length > 0 && global::Game.Uniques.Find(uniqueName, baseName) is { } exactDef
+                ? global::Game.Uniques.Create(exactDef, random) : null)
+            ?? (baseId.Length > 0 && baseId != baseName && global::Game.Uniques.Find(uniqueName, baseId) is { } exactIdDef
+                ? global::Game.Uniques.Create(exactIdDef, random) : null)
+            ?? global::Game.Uniques.Create(uniqueName, random);
+        if (unique is not null)
             return item with { Rarity = ItemRarity.Unique, NameWords = unique.NameWords, VisualIdentity = unique.VisualIdentity };
         warning = $"no unique \"{uniqueName}\" in LocalExile's data: shown without its name";
         return item;

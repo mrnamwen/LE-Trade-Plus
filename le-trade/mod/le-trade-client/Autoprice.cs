@@ -25,7 +25,7 @@ static class Autoprice
         {
             byte[]? notes = files.ReadStockGameFile(notesPath), currency = files.ReadStockGameFile("Data/CurrencyItems.datc64"), names = files.ReadStockGameFile(namesPath);
             if (notes is null || currency is null || names is null) { context.Logger.Warn("Autoprice off: stock tables not readable"); return; }
-            var built = AutopriceTables.Build(notes, currency, names);
+            var built = AutopriceTables.Build(notes, currency, names, ClientLocale.IsChinese);
             // The renamed orb's own art (only it uses this file) becomes LE.trade's icon (tools/autoprice-patch/make-icon.py).
             using var res = typeof(Autoprice).Assembly.GetManifestResourceStream("autoprice-icon.dds")!;
             byte[] icon = new byte[res.Length];
