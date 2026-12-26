@@ -42,7 +42,6 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
     StashShop _shop = null!;
     AuraBots _bots = null!;
     bool _disposed;
-    bool _serverEnsured;
 
     /// <inheritdoc/>
     /// <summary>Up to 0.2.2 the mod kept its exchange files (Merchant Tabs, stash snapshots, players, requests) in
@@ -130,10 +129,11 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         // The Wealth page: the personal stash, inventory, gold and earnings of each account, as a snapshot.
         GameEvents.AreaTick.Add(id, GameEvents.Always(new StashSnapshots(mod).Tick));
         // Phase C: buying in game (Faustus "Purchase Items" in another hideout or the Market Hideout).
-        _purchases = new MarketPurchases(mod, notes, _sales, () => _choices.Port, _choices.AsyncWindow);
+        _purchases = new MarketPurchases(mod, notes, _sales, () => _choices.Port, _choices.AsyncWindow, () => _server.IsReady);
         GameEvents.AreaTick.Add(id, GameEvents.Always(_purchases.Tick));
         GameEvents.NpcOption.Add(id, _purchases.OnNpcOption);
         GameEvents.Packet(0x007d).Add(id, _purchases.OnAreaGenerated);
+        GameEvents.ClientReady.Add(id, _purchases.EnsureFaustus);
         // Phase D (spike): the client's Trade Market panel, answered from LE.trade's trade API.
         var panel = new MarketPanel(mod, () => _choices.Port, _purchases);
         foreach (ushort request in MarketPanel.Requests) GameEvents.Packet(request).Add(id, panel.OnRequest);
@@ -157,9 +157,8 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
     /// <summary>Starts the LE.trade server once this Gateway serves the folder (ADR 0007).</summary>
     void EnsureServer()
     {
-        if (_serverEnsured) return;
-        _serverEnsured = true;
-        try { _server.Ensure(); }
+        // Readiness-aware supervision replaces the one-shot Ensure: the existing scan calls this every 250 ms.
+        try { _server.Supervise(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _mod.Log($"LE.trade server: {e.Message}"); }
     }
 
@@ -167,14 +166,14 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
     async Task OpenTrade(Player player, string[] args)
     {
         var me = PlayerOf(player);
-        if (!_choices.Autostart) { await me.Tell("LE.trade: the server's autostart is off (Waypoint → Mods → LE.trade Bridge → Settings)."); return; }
-        if (!_server.Running()) { await me.Tell("LE.trade: the server is not running; see data/mods/le-trade-bridge/server.log."); return; }
+        if (!_choices.Autostart) { await me.Tell("LE.trade：服务器自动启动已关闭（Waypoint → 模组 → LE.trade Bridge → 设置）。"); return; }
+        if (!_server.Running()) { await me.Tell("LE.trade：服务器未运行；请查看 data/mods/le-trade-bridge/server.log。"); return; }
         // "fresh", "rebuild" and "reset confirm" build the whole market stock again (a minute or more on a big market):
         // awaiting it here would hold this player's Gateway loop until the client times out. Answer at once and report the
         // result when the server is done.
         if (args.Length > 0 && Rebuilds(args))
         {
-            await me.Tell("LE.trade: building the market stock again, this takes a minute or more on a big market ...");
+            await me.Tell("LE.trade：正在重建市场库存；大型市场可能需要一分钟或更久……");
             _ = Task.Run(async () =>
             {
                 try { await me.Tell(await MarketTime(args)); }
@@ -190,12 +189,12 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
             try
             {
                 using var _ = Process.Start(new ProcessStartInfo(_server.LocalUrl) { UseShellExecute = true });
-                await me.Tell($"LE.trade: opened {_server.LocalUrl}");
+                await me.Tell($"LE.trade：已打开 {_server.LocalUrl}");
                 return;
             }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { _mod.Log($"opening the browser failed: {e.Message}"); }
         }
-        await me.Tell(local ? $"LE.trade: {_server.LocalUrl}" : $"LE.trade: http://<this server's address>:{_server.Port}/");
+        await me.Tell(local ? $"LE.trade 地址：{_server.LocalUrl}" : $"LE.trade 地址：http://<服务器地址>:{_server.Port}/");
     }
 
     static readonly HttpClient TimeHttp = new() { Timeout = TimeSpan.FromSeconds(900) };
