@@ -12,10 +12,13 @@
     <None Remove="mod.json" />
     <ProjectReference Include="$(LeceHost)" />
     <Compile Include="../le-trade-client/ClientLocale.cs" />
+    <Compile Include="../le-trade-client/ClientSettings.cs" />
+    <Compile Include="../le-trade-client/LiveAlertClient.cs" />
     <Compile Include="../le-trade-client/ServerAddress.cs" />
     <Compile Include="../le-trade-client/PriceCheckCard.cs" />
     <Compile Include="../le-trade-client/PriceCheckWindow.cs" />
     <Compile Include="../le-trade-client/OverlayCjkFont.cs" />
+    <EmbeddedResource Include="../le-trade-client/whoop.ogg" LogicalName="whoop.ogg" />
     <EmbeddedResource Include="../le-trade-client/localization/NotoSansSC-Regular.ttf" LogicalName="le-trade-zh.NotoSansSC-Regular.ttf" />
   </ItemGroup>
 </Project>

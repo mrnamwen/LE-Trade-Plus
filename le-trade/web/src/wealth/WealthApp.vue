@@ -13,6 +13,9 @@ import ChatDock from '../shared/ChatDock.vue'
 import Toasts from '../shared/Toasts.vue'
 import { ago, requireProfile, session, startPolling, toast } from '../shared/session'
 import WealthChart from './WealthChart.vue'
+import BulkLiquidateModal from './BulkLiquidateModal.vue'
+
+const showLiquidate = ref(false)
 
 const REPORT_MS = 5000, HISTORY_MS = 60_000
 const report = ref<WealthReport | null>(null)
@@ -198,6 +201,9 @@ function sideTab(t: string) { location.href = t === 'search' ? '/trade' : `/trad
             <div class="wl-mid wl-gold-n">{{ report.gold.toLocaleString() }}</div>
             <div class="wl-small">not part of the worth</div>
           </div>
+          <div v-if="report.source === 'game'" class="wl-liq-cta">
+            <button type="button" class="btn btn-brown" @click="showLiquidate = true">Bulk Sell / Liquidate</button>
+          </div>
         </div>
 
         <div class="wl-panels">
@@ -290,6 +296,7 @@ function sideTab(t: string) { location.href = t === 'search' ? '/trade' : `/trad
     </main>
     <footer class="page-footer">LE.trade · local market for LocalExile</footer>
     <div v-if="hover.item" ref="popup" class="hover-popup" :style="popupStyle"><ItemPopup :item="hover.item" /></div>
+    <BulkLiquidateModal v-if="showLiquidate && report" :tabs="report.tabs" :divine="report.divine" @close="showLiquidate = false" @done="load()" />
     <ChatDock />
     <Toasts />
   </div>

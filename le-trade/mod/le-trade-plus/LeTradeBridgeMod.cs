@@ -17,7 +17,7 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
     /// <summary>The version of the request, reply and event files; LE.trade reads it from <c>loaded.json</c>.</summary>
     const int Protocol = 1;
 
-    static readonly string[] Actions = ["ping", "sold", "travel", "handin", "bossjobs", "aurabot", "stashtab"];
+    static readonly string[] Actions = ["ping", "sold", "travel", "handin", "bossjobs", "aurabot", "stashtab", "escrow_craft", "pay", "refund", "deliver", "liquidate", "autoprice_tab"];
 
     static readonly string Root = BridgePaths.Root;
     static readonly string Requests = BridgePaths.Requests;
@@ -36,6 +36,7 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
     IModContext _mod = null!;
     LeTradeServer _server = null!;
     MerchantSales _sales = null!;
+    MerchantShops _shops = null!;
     MarketPurchases _purchases = null!;
     ServerChoices _choices = null!;
     Timer? _scan;
@@ -149,7 +150,7 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         _choices = mod.Settings<ServerChoices>();
         MoveOldData(mod);
         MigrateFromLegacyBridge(mod);
-        _server = new LeTradeServer(mod, _choices);
+        _server = new LeTradeServer(mod, _choices, IsIdolsModPresent(mod));
         Directory.CreateDirectory(Requests);
         Directory.CreateDirectory(Replies);
         Directory.CreateDirectory(Events);
@@ -159,7 +160,7 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         mod.Log(ClientRateLimit.Apply(_choices.ClientRateLimitOff));
         string id = mod.Manifest.Id;
         // Not "/trade": the client keeps that one for itself (it never reaches the server).
-        GameEvents.Command(id, "letrade", "/letrade (opens LE.trade); /letrade time, day <n> [fresh], speed <x>, pause, resume, time reset, rebuild, reset confirm", OpenTrade);
+        GameEvents.Command(id, "letrade", "/letrade (opens LE.trade); /letrade autoprice [unpriced|all] [pct]; /letrade time, day <n> [fresh], speed <x>, pause, resume, time reset, rebuild, reset confirm", OpenTrade);
         // Faustus offers "Manage Shop" (own hideout) and "Purchase Items" (another's) only with this flag (NPCTalk 3548/3549,
         // QuestFlags 3332). LocalExile never sets it: grant it in every hideout, for the area only (not saved). Not in SSF.
         // Also grant CanSeeFaustusInHideout (QF 3509) in the Market Hideout and visited seller hideouts, because LocalExile
@@ -172,9 +173,9 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         GameEvents.EnterMessages.Add(id, Greet);
         var notes = new PriceNotes(Path.Combine(mod.Folder, "server"));
         _sales = new MerchantSales(mod, notes);
-        var shops = new MerchantShops(mod, notes, _sales, () => _choices.Port);
-        GameEvents.AreaTick.Add(id, GameEvents.Always(shops.Tick));
-        GameEvents.Packet(InstanceItems.SetItemNoteId).Add(id, shops.OnSetNote);
+        _shops = new MerchantShops(mod, notes, _sales, () => _choices.Port);
+        GameEvents.AreaTick.Add(id, GameEvents.Always(_shops.Tick));
+        GameEvents.Packet(InstanceItems.SetItemNoteId).Add(id, _shops.OnSetNote);
         // C->S 0x01a2 (Ctrl + click with a price into a merchant tab) is LocalExile's own since LocalExile#1643.
         // The Wealth page: the personal stash, inventory, gold and earnings of each account, as a snapshot.
         GameEvents.AreaTick.Add(id, GameEvents.Always(new StashSnapshots(mod).Tick));
@@ -229,6 +230,23 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
             await me.Tell(BridgeLocale.Pick(zh,
                 $"LE.trade Plus: the server is not running; see {BridgePaths.Root}/server.log.",
                 $"LE.trade Plus：服务器未运行；请查看 {BridgePaths.Root}/server.log。"));
+            return;
+        }
+        // "/letrade autoprice [unpriced|all] [pct]" — batch autoprice all Merchant Tabs.
+        if (args.Length > 0 && args[0].Equals("autoprice", StringComparison.OrdinalIgnoreCase))
+        {
+            string mode = args.Length > 1 && args[1].Equals("all", StringComparison.OrdinalIgnoreCase) ? "all" : "unpriced";
+            double factor = args.Length > 2 && double.TryParse(args[2].TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out double pct)
+                ? Math.Clamp(pct / 100.0, 0.5, 1.5) : 1.0;
+            var req = new JsonObject
+            {
+                ["account"] = player.Character.Account ?? CharacterName(player),
+                ["league"] = player.Character.League ?? "",
+                ["mode"] = mode,
+                ["factor"] = factor,
+            };
+            var (_, msg, _) = await _shops.AutoPriceTabAsync(req, _desk.Later);
+            await me.Tell($"LE.trade Plus: {msg}");
             return;
         }
         // "fresh", "rebuild" and "reset confirm" build the whole market stock again (a minute or more on a big market):
@@ -468,6 +486,30 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
                 var (ok, message, data) = _sales.Sell(json);
                 Answer(id, file, ok, message, data);
                 break;
+            case "escrow_craft":
+                var (ecOk, ecMsg, ecData) = _desk.EscrowCraft(json);
+                Answer(id, file, ecOk, ecMsg, ecData);
+                break;
+            case "pay":
+                var (payOk, payMsg, payData) = _desk.PayRequest(json);
+                Answer(id, file, payOk, payMsg, payData);
+                break;
+            case "refund":
+                var (refOk, refMsg) = _desk.RefundRequest(json);
+                Answer(id, file, refOk, refMsg);
+                break;
+            case "deliver":
+                var (delOk, delMsg, delData) = _desk.DeliverRequest(json);
+                Answer(id, file, delOk, delMsg, delData);
+                break;
+            case "liquidate":
+                var (liqOk, liqMsg) = _desk.LiquidateRequest(json);
+                Answer(id, file, liqOk, liqMsg);
+                break;
+            case "autoprice_tab":
+                var (apOk, apMsg, apData) = _shops.AutoPriceTabAsync(json, _desk.Later).GetAwaiter().GetResult();
+                Answer(id, file, apOk, apMsg, apData);
+                break;
             default:
                 Answer(id, file, false, $"Unknown action \"{action}\"");
                 break;
@@ -533,6 +575,23 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         body["type"] = type;
         body["at"] = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture);
         WriteAtomically(Path.Combine(Events, $"{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.json"), body);
+    }
+
+    /// <summary>Auto-detects whether the LocalExile <c>idols</c> mod is loaded/present (no manual config toggle).</summary>
+    static bool IsIdolsModPresent(IModContext mod)
+    {
+        try
+        {
+            if (AppDomain.CurrentDomain.GetAssemblies().Any(a => string.Equals(a.GetName().Name, "idols", StringComparison.OrdinalIgnoreCase)))
+                return true;
+            if (Directory.GetParent(mod.Folder)?.FullName is { } modsRoot)
+            {
+                string idolsManifest = Path.Combine(modsRoot, "idols", "mod.json");
+                if (File.Exists(idolsManifest)) return true;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return false;
     }
 
     static void WriteAtomically(string path, JsonNode json)

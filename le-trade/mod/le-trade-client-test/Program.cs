@@ -99,6 +99,48 @@ game.SimulateKeyEvent(0x1B, KeyModifiers.None, true);
 host.TickFrame();
 ClientLocale.SetForTests(false);
 canned?.Stop();
+
+// Timeless & Cluster jewel summary parsing (EN + ZH).
+const string JewelAnswer = """
+{"kind":"item","title":"Lethal Pride","fairValueChaos":600,"rates":{"divine":200,"mirror":90000},"leagueDay":5,
+ "item":{"frameType":3},"filters":[],"warnings":[],"unmatched":[],"relaxed":[],
+ "timeless":{"conqueror":"Kaom","keystone":"Tempered by War","seedPercentile":92.5,"buyers":4,"builds":2,"bestSocket":{"label":"Duelist Right"},"highlights":[{"count":2,"name":"Double Damage"},{"count":1,"name":"Life"}]},
+ "cluster":{"size":"Large","passives":8,"ilvlTier":"84+","notables":["Feed the Fury","Fuel the Fight"]}}
+""";
+ClientLocale.SetForTests(false);
+var jewelEn = PriceCheckCard.Parse(JsonDocument.Parse(JewelAnswer).RootElement);
+Assert(jewelEn.Timeless is { Conqueror: "Kaom", Keystone: "Tempered by War", Buyers: 4, Builds: 2, BestSocket: "Duelist Right" }
+    && jewelEn.Timeless.Highlights.SequenceEqual(["2x Double Damage", "1x Life"]), "timeless summary (en)");
+Assert(jewelEn.Cluster is { Size: "Large", Passives: 8, IlvlTier: "84+" }
+    && jewelEn.Cluster.Notables.SequenceEqual(["Feed the Fury", "Fuel the Fight"]), "cluster summary (en)");
+
+ClientLocale.SetForTests(true);
+var jewelZh = PriceCheckCard.Parse(JsonDocument.Parse(JewelAnswer).RootElement);
+Assert(jewelZh.Timeless is { Conqueror: "Kaom", Keystone: "Tempered by War" }
+    && jewelZh.Cluster is { Size: "Large", Passives: 8 }, "timeless & cluster summary (zh)");
+
+// LiveAlertClient.ParseEnvelope for all 5 SSE event kinds.
+ClientLocale.SetForTests(false);
+var liveEv = LiveAlertClient.ParseEnvelope("live_match", """{"type":"live_match","data":{"searchName":"Fast Boots","itemName":"Foe Pace","seller":"Seller#1","offerId":"off-42","price":{"amount":2,"currency":"divine"}}}""");
+Assert(liveEv is { Kind: "live_match", OfferId: "off-42" } && liveEv.Title.Contains("Fast Boots") && liveEv.Message.Contains("2 div"), "SSE live_match");
+
+var craftEv = LiveAlertClient.ParseEnvelope("craft_order", """{"type":"craft_order","data":{"message":"Craft order ready!"}}""");
+Assert(craftEv is { Kind: "craft_order", OfferId: null, Message: "Craft order ready!" } && craftEv.Title.Contains("Craft Order"), "SSE craft_order");
+
+var wantedEv = LiveAlertClient.ParseEnvelope("wanted_order", """{"type":"wanted_order","data":{"message":"Wanted order filled!"}}""");
+Assert(wantedEv is { Kind: "wanted_order", OfferId: null, Message: "Wanted order filled!" } && wantedEv.Title.Contains("Wanted Order"), "SSE wanted_order");
+
+var liqEv = LiveAlertClient.ParseEnvelope("liquidation", """{"type":"liquidation","data":{"message":"Liquidation paid out 120c."}}""");
+Assert(liqEv is { Kind: "liquidation", OfferId: null, Message: "Liquidation paid out 120c." } && liqEv.Title.Contains("Liquidation"), "SSE liquidation");
+
+var saleEv = LiveAlertClient.ParseEnvelope("merchant_sale", """{"type":"merchant_sale","data":{"itemName":"Headhunter","priceText":"90 div","buyer":"Exile99"}}""");
+Assert(saleEv is { Kind: "merchant_sale", OfferId: null } && saleEv.Message.Contains("Headhunter") && saleEv.Message.Contains("90 div") && saleEv.Title.Contains("Sale"), "SSE merchant_sale");
+
+ClientLocale.SetForTests(true);
+var craftEvZh = LiveAlertClient.ParseEnvelope("craft_order", """{"type":"craft_order","data":{"message":"订单已完成"}}""");
+Assert(craftEvZh is { Kind: "craft_order" } && craftEvZh.Title.Contains("制造订单"), "SSE craft_order (zh)");
+ClientLocale.SetForTests(false);
+
 Console.WriteLine("all passed");
 
 sealed class TestMod(Action<bool> sendCopy) : IClientMod

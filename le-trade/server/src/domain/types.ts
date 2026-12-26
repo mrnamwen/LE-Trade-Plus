@@ -17,6 +17,29 @@ export interface ItemMod {
   mutated?: boolean
 }
 
+export interface ValdoMeta {
+  areaId?: string
+  areaName?: string
+  areaHash?: number
+  foil: number
+  rewardName: string
+  isVoid: boolean
+  difficulty?: number
+}
+
+export interface MercenaryMeta {
+  buildHash: number
+  className: string
+  buildName: string
+  level: number
+  infamous: boolean
+  firstName: string
+  secondName: string
+  skills: string[]
+  skillHashes?: number[]
+  flavourHash?: number
+}
+
 export interface Item {
   id: string
   name: string
@@ -31,7 +54,9 @@ export interface Item {
   gem?: { level: number; support: boolean; transfigured: boolean; variant: string; xp?: number }
   /** A map (maps.ts): its tier (17: Valdo / Nightmare Map), a Valdo Map's reward unique, its mods' Item Quantity / Rarity /
    *  Pack Size %, Blighted, Originator influenced (the MapZanaInfluenced implicit, added by the bridge). */
-  map?: { tier: number; reward?: Item; iiq?: number; iir?: number; pack?: number; blight?: 'blighted' | 'ravaged'; originator?: boolean }
+  map?: { tier: number; reward?: Item; iiq?: number; iir?: number; pack?: number; blight?: 'blighted' | 'ravaged'; originator?: boolean; valdo?: ValdoMeta }
+  /** A Mercenary Warrant (mercenary.ts). */
+  mercenary?: MercenaryMeta
   /** A non-equipment item (misc.ts): its group and base id (items/misc.json). */
   misc?: { group: string; base: string }
   /** Trade category id (e.g. armour.boots); uniques carry it, rares derive it from slot. */

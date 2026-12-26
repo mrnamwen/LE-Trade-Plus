@@ -201,12 +201,34 @@ export function registerLeApi(app: FastifyInstance, market: Market, bridge: Inve
   })
 
   // Auto-Price (Merchant Tab, option B): an item placed without a price gets LE.trade's Fair Value as its Price Note,
-  // written the way the game writes a player's own price (with the price menu's factors).
-  app.post<{ Body: { items?: { itemId: number; item: GameItem }[] } }>('/api/le/game/autoprice', async (req, reply) => {
+  // written the way the game writes a player's own price (with the price menu's factors). Optional `factor` (0.5..1.5)
+  // applies a batch discount/markup percentage (used by "Autoprice Entire Merchant Tab").
+  app.post<{ Body: { items?: { itemId: number; item: GameItem }[]; factor?: number } }>('/api/le/game/autoprice', async (req, reply) => {
     const list = req.body?.items
     if (!Array.isArray(list) || list.length > 500) return reply.code(400).send({ error: 'items: an array of at most 500' })
-    return { notes: autoPriceNotes(market, list) }
+    const factor = typeof req.body?.factor === 'number' && Number.isFinite(req.body.factor) ? Math.min(1.5, Math.max(0.5, req.body.factor)) : 1
+    return autoPriceNotesWithValues(market, list, fromGameItem, factor)
   })
+
+  // One-click batch autoprice for an entire Merchant Tab (or all visible Merchant Tabs).
+  app.post<{ Params: { profile: string }; Body: { tab?: number; mode?: 'unpriced' | 'all'; factor?: number } }>(
+    '/api/le/profiles/:profile/merchant/autoprice', async (req, reply) => {
+      const p = profileOf(req.params.profile, reply); if (!p) return
+      if (!mod) return reply.code(409).send({ error: 'not connected to LocalExile' })
+      const shop = market.merchantShopsOf(p)[0]
+      const account = shop?.account ?? p
+      const leagueName = shop?.league ?? ''
+      const mode = req.body?.mode === 'all' ? 'all' : 'unpriced'
+      const factor = typeof req.body?.factor === 'number' && Number.isFinite(req.body.factor) ? Math.min(1.5, Math.max(0.5, req.body.factor)) : 1
+      const r = await mod.request<{ priced: number; skipped: number; totalChaos: number }>('autoprice_tab', {
+        account, league: leagueName,
+        ...(typeof req.body?.tab === 'number' ? { tab: Math.floor(req.body.tab) } : {}),
+        mode, factor,
+      })
+      if (!r.ok) return reply.code(409).send({ error: r.message })
+      return { ok: true, message: r.message, ...(r.data ?? {}) }
+    },
+  )
 
   // ---- Buying in the game (ADR 0006, phase C) ----
   // The mod asks what a simulated merchant sells (Faustus "Purchase Items" in the Market Hideout) and secures, completes or
@@ -395,11 +417,16 @@ function travelTarget(o: Offer) {
 /** The Price Notes for Merchant Tab items priced "Autoprice", by item id: Fair Value in whole Mirrors from 1 Mirror, in
  *  whole Divines from 5 Divines; between 1 and 5 Divines whole Divines only when within 5% (as Market.toPrice), else
  *  Chaos (user, 2026-12-10); none below 1 chaos or for items LE.trade cannot read. */
-export function autoPriceNotes(market: Pick<Market, 'fairValue' | 'toChaos'>, list: { itemId: number; item: GameItem }[], toItem = fromGameItem): Record<string, string> {
+export function autoPriceNotes(market: Pick<Market, 'fairValue' | 'toChaos'>, list: { itemId: number; item: GameItem }[], toItem = fromGameItem, factor = 1): Record<string, string> {
+  return autoPriceNotesWithValues(market, list, toItem, factor).notes
+}
+
+export function autoPriceNotesWithValues(market: Pick<Market, 'fairValue' | 'toChaos'>, list: { itemId: number; item: GameItem }[], toItem = fromGameItem, factor = 1): { notes: Record<string, string>; values: Record<string, number> } {
   const notes: Record<string, string> = {}
+  const values: Record<string, number> = {}
   for (const e of list) {
     let fair: number
-    try { fair = market.fairValue(toItem(e.item, `auto:${e.itemId}`)) }
+    try { fair = market.fairValue(toItem(e.item, `auto:${e.itemId}`)) * factor }
     catch (err) { if (err instanceof GameItemError || err instanceof TypeError) continue; throw err }
     if (!(fair >= 1)) continue
     const unit = (['mirror', 'divine'] as const).find(c => { const each = market.toChaos({ amount: 1, currency: c }); return each > 0 && fair >= each })
@@ -408,6 +435,7 @@ export function autoPriceNotes(market: Pick<Market, 'fairValue' | 'toChaos'>, li
     // 1-5 Div: 1.5 div stays 315c instead of jumping to 1 or 2 div
     const exact = unit !== 'divine' || fair >= 5 * each || Math.abs(whole * each - fair) <= fair * PRICE_ROUNDING
     notes[e.itemId] = unit && exact ? `~price ${whole} ${unit}` : `~price ${Math.round(fair)} chaos`
+    values[e.itemId] = Math.round(fair * 10) / 10
   }
-  return notes
+  return { notes, values }
 }

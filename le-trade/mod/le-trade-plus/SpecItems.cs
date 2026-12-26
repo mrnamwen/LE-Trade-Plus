@@ -14,6 +14,7 @@ static class SpecItems
     {
         warning = null;
         if (spec["misc"] is JsonObject misc) return Misc(spec, misc, player, out error);
+        if (spec["mercenary"] is JsonObject mercSpec) return BuildMercenaryWarrant(mercSpec, random, out error);
         bool corrupted = spec["states"] is JsonArray states && states.Any(s => (string?)s == "corrupted");
         if (spec["gem"] is JsonObject gem)
         {
@@ -71,6 +72,38 @@ static class SpecItems
             if (Items.Mods.ById("MapZanaInfluenced") is { } originator)
                 item = item with { Mods = [.. item.Mods, originator.With(ModSection.Implicit, [1, 5], random)] };
             else warning = "no Originator implicit in LocalExile's data: shown without it";
+        }
+        // A real Valdo Map (ValdoMaps.cs parity): MapKeyReliquary + RelicStyle + ContentData + MapKeyData(RewardWord, Area).
+        if (item is not null && spec["valdo"] is JsonObject valdo)
+        {
+            string rewardName = (string?)valdo["reward"] ?? "";
+            byte foil = (byte)Math.Clamp((int?)valdo["foil"] ?? 1, 0, 255);
+            string? areaId = (string?)valdo["areaId"];
+            ushort? areaHash = (int?)valdo["areaHash"] is int ah && ah > 0 ? (ushort)ah : null;
+            var content = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["valdo.reward"] = rewardName,
+                ["valdo.foil"] = foil.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            };
+            if (!string.IsNullOrEmpty(areaId)) content["valdo.area"] = areaId;
+            if (areaHash is null && !string.IsNullOrEmpty(areaId))
+            {
+                var row = GameServer.Core.ClientTables.TableOrEmpty("WorldAreas").FirstOrDefault(r => r.Text("Id") == areaId);
+                if (row.Table is not null && row.IntOrNull("HASH16") is int h && h > 0) areaHash = (ushort)h;
+            }
+            uint? rewardWord = null;
+            if (!string.IsNullOrEmpty(rewardName))
+            {
+                var wordRow = GameServer.Core.ClientTables.TableOrEmpty("Words")
+                    .FirstOrDefault(r => string.Equals(r.Text("Text"), rewardName, StringComparison.OrdinalIgnoreCase));
+                if (wordRow.Table is not null && wordRow.IntOrNull("HASH32") is int wh) rewardWord = unchecked((uint)wh);
+            }
+            item = item with
+            {
+                RelicStyle = foil,
+                ContentData = content,
+                MapKey = new MapKeyData(RewardWord: rewardWord, Area: areaHash),
+            };
         }
         if (item is null || uniqueName is null) return item;
         // LocalExile's ItemCrafter.Build auto-injects normal cluster jewel enchantments (JewelExpansionPassiveNodes /
@@ -165,6 +198,33 @@ static class SpecItems
         return ItemCatalog.Create(type, random: random) with
         {
             ItemLevel = 83, HeistBlueprint = new((uint)random.NextInt64(1, (long)uint.MaxValue + 1), 83, 1, false, wings),
+        };
+    }
+
+    /// <summary>Builds a real <c>MercenaryWarrant</c> item with its <see cref="MercenaryContractData"/> component.</summary>
+    static Item? BuildMercenaryWarrant(JsonObject mercSpec, Random random, out string? error)
+    {
+        error = null;
+        if (Items.Find("Metadata/Items/MapFragments/MercenaryWarrant") is not { Supported: true } warrantType)
+        {
+            error = "MercenaryWarrant base not available in LocalExile data";
+            return null;
+        }
+        ushort buildHash = (ushort)((int?)mercSpec["buildHash"] ?? 0);
+        byte level = (byte)Math.Clamp((int?)mercSpec["level"] ?? 83, 1, 84);
+        var build = GameServer.Modules.Mercenary.MercenaryTables.BuildByHash(buildHash)
+            ?? GameServer.Modules.Mercenary.MercenaryTables.Builds.FirstOrDefault();
+        if (build is null) { error = "no Mercenary builds loaded"; return null; }
+        var skills = GameServer.Modules.Mercenary.MercenaryTables.RollSkills(build, level, random);
+        uint firstHash = (uint)random.NextInt64(1, uint.MaxValue);
+        uint secondHash = (uint)random.NextInt64(1, uint.MaxValue);
+        ushort flavourHash = (ushort)((int?)mercSpec["flavourHash"] ?? 0);
+        var baseRec = GameServer.Modules.Mercenary.MercenaryWire.BaseRecord(build.Hash16, level, firstHash, secondHash, flavourHash, skills);
+        return ItemCatalog.Create(warrantType) with
+        {
+            ItemLevel = level,
+            Identified = true,
+            MercenaryContract = new MercenaryContractData(baseRec),
         };
     }
 

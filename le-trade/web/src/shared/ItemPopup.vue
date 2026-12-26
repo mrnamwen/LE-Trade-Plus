@@ -203,6 +203,21 @@ const canSortProp = (p: Property) => props.sortable && p.type !== undefined && P
         <div class="ip-sep" />
       </template>
 
+      <div v-if="item.timeless" class="ip-summary ip-timeless">
+        <div class="ip-sum-head">{{ item.timeless.conqueror }} → <b>{{ item.timeless.keystone }}</b>
+          <span v-if="item.timeless.seedPercentile != null" class="ip-sum-rank"> · Top {{ Math.max(0.1, (1 - item.timeless.seedPercentile) * 100).toFixed(1) }}%</span>
+        </div>
+        <div v-if="item.timeless.bestSocket" class="ip-sum-sub">Best socket: {{ item.timeless.bestSocket.label }} ({{ item.timeless.buyers }}/{{ item.timeless.builds }} builds)</div>
+        <div v-if="item.timeless.highlights?.length" class="ip-sum-list">
+          <span v-for="h in item.timeless.highlights.slice(0, 4)" :key="h.name + h.stat" class="ip-sum-chip">{{ h.count }}× {{ h.name }}</span>
+        </div>
+      </div>
+
+      <div v-if="item.cluster" class="ip-summary ip-cluster">
+        <div class="ip-sum-head">{{ item.cluster.size }} Cluster · {{ item.cluster.passives }} passives · {{ item.cluster.ilvlTier }}</div>
+        <div v-if="item.cluster.notables?.length" class="ip-sum-sub">{{ item.cluster.notables.join(', ') }}</div>
+      </div>
+
       <div v-if="item.note" class="ip-line ip-note">{{ L('note', 'Note') }}: {{ item.note }}</div>
     </div>
   </div>
@@ -243,6 +258,14 @@ const canSortProp = (p: Property) => props.sortable && p.type !== undefined && P
 }
 .ip-header::before { left: 12px; }
 .ip-header::after { right: 12px; }
+.ip-summary { margin: 6px 10px 4px; padding: 5px 8px; border-radius: 2px; font-size: 12px; line-height: 16px; text-align: left; }
+.ip-timeless { background: rgba(65, 48, 22, 0.45); border: 1px solid #7a5c28; color: #f0d799; }
+.ip-cluster { background: rgba(20, 52, 54, 0.45); border: 1px solid #2f7a76; color: #b7ece8; }
+.ip-sum-head { font-size: 13px; }
+.ip-sum-rank { color: #e8c77b; }
+.ip-sum-sub { color: #c7bba6; font-size: 11px; margin-top: 2px; }
+.ip-sum-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.ip-sum-chip { padding: 1px 5px; font-size: 11px; background: rgba(0, 0, 0, 0.45); border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 2px; }
 .ip-name { padding: 1px 0; }
 
 .ip-influence {

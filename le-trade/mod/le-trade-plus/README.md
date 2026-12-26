@@ -22,6 +22,13 @@ The market, listings and database stay in `data/mods/le-trade-plus`; an update k
 |---|---|---|
 | `autostart` | true | start LE.trade with the game; off stops a running one at the next load |
 | `language` | `auto` | `auto` (follow game client `ActiveLanguage`), `en` (English), or `zh` (Simplified Chinese) |
+| `liveSearchToasts` | true | show HUD toasts when a Live Search watcher matches a new listing (LECE) |
+| `liveSearchSound` | true | play the `whoop.ogg` chime on Live Search matches (LECE) |
+| `liveSearchVolume` | `0.7` | linear volume `0.0–1.0` for the Live Search chime |
+| `orderAndSaleToasts` | true | show HUD toasts for Craft Orders, Wanted Orders, Bulk Liquidations, and Merchant Tab sales |
+| `toastDurationSeconds` | `6` | toast visibility duration (`3–15` s) |
+| `showTimelessSummary` | true | show Timeless & Cluster jewel summaries on the Ctrl+D card |
+| `autopriceDiscountPct` | `100` | percentage of Fair Value used by batch Merchant Tab autoprice (`50–150%`) |
 | `port` | 3100 | `http://localhost:<port>/` |
 | `openBrowser` | true | `/letrade` opens the default browser (only for a player on this computer) |
 | `lan` | false | listen on every address instead of 127.0.0.1 (advanced) |

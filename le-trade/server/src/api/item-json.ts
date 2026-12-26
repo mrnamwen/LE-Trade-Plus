@@ -1,6 +1,7 @@
 // An Item in the official API's item format (trade fetch and character-window), shared by both.
 import { baseByName, catalogUniques, craftedLines, craftedOf, displayLines, enchantLines, explicitLines, explicitOf, fracturedLines, fracturedOf, implicitLines, mutatedLines, uniqueByName, veiledLines } from '../domain/catalog.ts'
 import { gemByName, gemXpRange } from '../domain/gems.ts'
+import { timelessSummary } from '../domain/timeless.ts'
 import type { Item, ItemMod } from '../domain/types.ts'
 import { generation } from '../domain/data.ts'
 
@@ -42,7 +43,17 @@ function properties(it: Item): Prop[] {
   // Special listings (specials.ts): the site's own line for what makes this copy different.
   if (it.special) out.push({ name: it.special.label, values: [], displayMode: 0 })
   if (it.foil) out.push({ name: `Foil: ${it.foil}`, values: [], displayMode: 0 })
-  if (it.map?.reward) out.push({ name: `Reward: Foil ${it.map.reward.name}`, values: [], displayMode: 0 })
+  if (it.map?.valdo) {
+    if (it.map.valdo.areaName) out.push({ name: `Area: ${it.map.valdo.areaName}`, values: [], displayMode: 0 })
+    out.push({ name: `Reward: Foil ${it.map.valdo.rewardName}`, values: [], displayMode: 0 })
+    if (it.map.valdo.isVoid) out.push({ name: 'VOID MAP (sent to Void on death)', values: [], displayMode: 0 })
+  } else if (it.map?.reward) {
+    out.push({ name: `Reward: Foil ${it.map.reward.name}`, values: [], displayMode: 0 })
+  }
+  if (it.mercenary) {
+    out.push({ name: `${it.mercenary.infamous ? 'Infamous ' : ''}${it.mercenary.className}`, values: [], displayMode: 0 })
+    out.push({ name: 'Level', values: [[String(it.mercenary.level), 0]], displayMode: 0 })
+  }
   return out
 }
 
@@ -132,6 +143,18 @@ export function itemJson(it: Item, league: string): ApiItem {
   const known = unique ? catalogUniques.find(u => u.name === uName && u.base === it.baseType) ?? uniqueByName.get(uName) : undefined
   // An Originator influenced map: its implicit, which the bridge adds in game (MapZanaInfluenced).
   const implicit = [...implicitLines(it), ...(it.map?.originator ? ["Area is Influenced by the Originator's Memories"] : [])]
+  const timeless = unique ? timelessSummary(it) : null
+  const clusterMeta = it.category === 'jewel.cluster' ? (() => {
+    const enchantLines = (it.enchants ?? []).flatMap(e => e.lines.map(l => l.text))
+    const passivesMatch = enchantLines.map(l => /Adds (\d+) Passive Skills/i.exec(l)).find(Boolean)
+    const notables = (it.mods ?? []).flatMap(m => m.lines.map(l => /1 Added Passive Skill is (.+)/i.exec(l.text)?.[1])).filter((x): x is string => !!x)
+    return {
+      size: it.baseType.startsWith('Large') ? 'Large' : it.baseType.startsWith('Medium') ? 'Medium' : 'Small',
+      passives: passivesMatch ? Number(passivesMatch[1]) : 0,
+      notables,
+      ilvlTier: it.ilvl >= 84 ? 'ilvl 84+' : it.ilvl >= 75 ? 'ilvl 75+' : `ilvl ${it.ilvl}`,
+    }
+  })() : null
   return {
     verified: true, w: it.w, h: it.h, icon: (known?.base === it.baseType && known.icon) || it.icon || baseByName.get(it.baseType)?.icon || '', league, id: it.id,
     ...(it.sockets ? { sockets: sockets(it) } : {}),
@@ -155,6 +178,8 @@ export function itemJson(it: Item, league: string): ApiItem {
     ...(it.fractured ? { fractured: true } : {}),
     ...(it.synthesised ? { synthesised: true } : {}),
     ...(it.influences ? { influences: it.influences } : {}),
+    ...(timeless ? { timeless } : {}),
+    ...(clusterMeta ? { cluster: clusterMeta } : {}),
     extended: {
       ...(p.dps !== undefined ? { dps: p.dps, pdps: p.pdps, edps: p.edps, dps_aug: true, pdps_aug: true } : {}),
       ...(p.ar ? { ar: p.ar, ar_aug: true } : {}), ...(p.ev ? { ev: p.ev, ev_aug: true } : {}), ...(p.es ? { es: p.es, es_aug: true } : {}),

@@ -17,6 +17,9 @@ import { historyKey, historyLabel, type HistoryPoint } from './history.ts'
 import { uniquePriceAt } from './ninja.ts'
 import { uniqueByName } from './catalog.ts'
 import { fairValueChaos } from './valuation.ts'
+import { timelessSummary, type TimelessSummary } from './timeless.ts'
+import { idolBaseByName, idolFairValueChaos } from './idols.ts'
+import { buildMercenaryFromGame, mercenaryPriceChaos } from './mercenary.ts'
 import { getModProfile, isModUseful } from './mod-profile.ts'
 import { estimateCostToRecreate } from './valuation-c2r.ts'
 import type { Market } from './market.ts'
@@ -46,6 +49,14 @@ export interface ListingRow {
   id: string; name: string; baseType: string; price: { amount: number; currency: string }; priceChaos: number
   fairValueChaos: number; seller: string; status: string; indexedAt: number
 }
+export interface ClusterSummary {
+  size: 'Large' | 'Medium' | 'Small'
+  passives: number
+  notables: string[]
+  enchant: string
+  ilvlTier: string
+}
+
 export interface PriceCheck {
   kind: 'item' | 'gem' | 'currency' | 'map' | 'unknown'
   title: string
@@ -56,6 +67,10 @@ export interface PriceCheck {
   /** Normal, magic and rare items: Cost-to-Recreate's view (build archetype, the mods a buyer searches for, the cheapest
    *  craft path, its steps LocalExile cannot do yet, the price formula step by step). */
   breakdown?: { archetype: string | null; strong: number; strongT1: number; dead: number; path?: string; notInLocalExile?: string[]; formula?: string[] }
+  /** Timeless jewel conquered notables, keystone, seed percentile & best socket landmark. */
+  timeless?: TimelessSummary
+  /** Cluster jewel passive count, notable names, enchant theme & ilvl breakpoint. */
+  cluster?: ClusterSummary
   item?: ReturnType<typeof itemJson>
   historyKey?: string
   filters: FilterRow[]
@@ -165,11 +180,58 @@ export function priceCheck(raw: string, market: Market): PriceCheck {
   // Maps: the mods to look out for, and the tier's price as LE.trade lists maps (maps.ts).
   if (p.mapTier != null || p.itemClass === 'Maps') {
     const warnings = p.modLines.flatMap(line => warnRules.filter(r => r.re.test(line)).map(r => ({ line, label: r.label, level: r.level })))
-    // shortcut: Valdo Maps (tier 17) cost their reward unique, which the item text does not name; price them once it is parsed.
+    // Valdo Maps: parse "Reward: Foil <Unique>" and flag Void maps as deadly!
+    const rewardMatch = /Reward:\s*(?:Foil\s+)?(.+)/i.exec(raw)
+    const isVoid = /sent to the Void/i.test(raw)
+    if (isVoid && !warnings.some(w => /void/i.test(w.label))) {
+      warnings.unshift({ line: 'Players who Die in area are sent to the Void', label: 'VOID MAP', level: 'deadly' })
+    }
+    if (rewardMatch) {
+      const rewardName = rewardMatch[1].trim()
+      const unique = uniqueByName.get(rewardName)
+      const uPrice = unique ? uniquePriceAt(unique.name, unique.base, day) : null
+      const fair = uPrice != null ? Math.max(15, Math.round(uPrice * (isVoid ? 0.35 : 0.90))) : null
+      return {
+        ...blank, kind: 'map', title: p.name ? `${p.name} (${p.typeLine})` : p.typeLine,
+        fairValueChaos: fair, warnings,
+        message: `Reward: Foil ${rewardName}${isVoid ? ' (VOID)' : ''}`,
+      }
+    }
     const blight = /^Blight-ravaged /.test(p.typeLine) ? 'ravaged' : /^Blighted /.test(p.typeLine) ? 'blighted' : null
     const fair = p.mapTier != null && p.mapTier <= 16 ? (blight ? Math.round(blightedMapPrice(p.mapTier, blight === 'ravaged', day) ?? 0) || null : mapTierPrice(p.mapTier)) : null
     return { ...blank, kind: 'map', title: p.name ? `${p.name} (${p.typeLine})` : p.typeLine, fairValueChaos: fair, warnings,
       message: warnings.length ? undefined : 'no dangerous map mods' }
+  }
+
+  // Mercenary Warrants (always price-checked).
+  if (/Mercenary Warrant/i.test(p.typeLine) || p.itemClass === 'Mercenary Warrants') {
+    const levelMatch = /Level:\s*(\d+)/i.exec(raw)
+    const level = levelMatch ? Number(levelMatch[1]) : 83
+    const infamous = /Infamous/i.test(raw)
+    const skills = p.modLines.map(l => l.replace(/^Skill:\s*/i, '').trim()).filter(Boolean)
+    const meta = buildMercenaryFromGame({ buildName: p.name ?? 'Mercenary', level, infamous, skills })
+    return {
+      ...blank, kind: 'item', title: p.name ? `${p.name}, ${p.typeLine}` : p.typeLine,
+      fairValueChaos: meta ? mercenaryPriceChaos(meta) : null,
+      message: meta ? `${meta.infamous ? 'Infamous · ' : ''}${meta.className} · Lv ${meta.level}` : undefined,
+    }
+  }
+
+  // Atlas Idols (ALWAYS price-checked regardless of LE_IDOLS).
+  const idolBase = idolBaseByName.get(p.typeLine) ?? idolBaseByName.get(p.typeLine.replace(/^.*\b((?:Minor|Kamasan|Totemic|Noble|Burial|Conqueror) Idol).*$/, '$1'))
+  if (idolBase) {
+    const fakeItem: Item = {
+      id: `pc-idol-${Date.now()}`, name: p.name ?? idolBase.name, baseType: idolBase.name,
+      slot: 'jewel', category: 'idol', class: 'AtlasRelic',
+      rarity: p.rarity === 'Magic' ? 'magic' : p.rarity === 'Rare' ? 'rare' : 'normal',
+      ilvl: p.ilvl || idolBase.dropLevel, w: idolBase.w, h: idolBase.h, meta: false,
+      mods: p.modLines.map((l, idx) => ({ id: `idol_line_${idx}`, name: '', kind: 'prefix' as const, tier: 1, level: 68, values: [], lines: [{ text: l }] })),
+    }
+    return {
+      ...blank, kind: 'item', title: p.name ? `${p.name}, ${idolBase.name}` : idolBase.name,
+      fairValueChaos: idolFairValueChaos(fakeItem),
+      message: `Atlas Idol (${idolBase.w}x${idolBase.h})`,
+    }
   }
 
   // Corpses, embers, incubators, fragments, logbooks, relics ... (misc.ts): their price on the market's league day.
@@ -221,9 +283,13 @@ function checkItem(p: ParsedText, market: Market, blank: Pick<PriceCheck, 'rates
   const filters = item.identified === false ? [] : filtersOf(item)
   const { query, listings, relaxed } = relaxedSearch(item, filters, market)
   const key = historyKey(item)
+  const timeless = item.rarity === 'unique' ? timelessSummary(item) ?? undefined : undefined
+  const cluster = clusterSummary(item) ?? undefined
   return {
     ...blank, kind: 'item', title, fairValueChaos: fair, item: itemJson(item, LEAGUE), historyKey: key, history: historyOf(market, key),
     ...(relaxed.length ? { relaxed } : {}),
+    ...(timeless ? { timeless } : {}),
+    ...(cluster ? { cluster } : {}),
     ...(explain ? { breakdown: {
       archetype: explain.archetype || null, strong: explain.targetMods.length, strongT1: explain.targetMods.filter(t => t.tier === 1).length,
       dead: explain.deadMods.length, ...(explain.bestPath ? { path: explain.bestPath } : {}),
@@ -272,4 +338,19 @@ function relaxedSearch(item: Item, filters: FilterRow[], market: Market): { quer
 function historyOf(market: Market, key: string): PriceCheck['history'] {
   const points = market.history.series(key, config.historyHours ?? 168)
   return points.length >= 2 ? { label: historyLabel(key), points } : undefined
+}
+
+export function clusterSummary(item: Item): ClusterSummary | null {
+  if (item.category !== 'jewel.cluster') return null
+  const size: ClusterSummary['size'] = item.baseType.startsWith('Large') ? 'Large'
+    : item.baseType.startsWith('Medium') ? 'Medium' : 'Small'
+  const enchantLines = (item.enchants ?? []).flatMap(e => e.lines.map(l => l.text))
+  const passivesMatch = enchantLines.map(l => /Adds (\d+) Passive Skills/i.exec(l)).find(Boolean)
+  const passives = passivesMatch ? Number(passivesMatch[1]) : 0
+  const enchant = enchantLines.find(l => /Added Small Passive Skills grant:/i.test(l))?.replace(/^Added Small Passive Skills grant:\s*/i, '') ?? ''
+  const notables = (item.mods ?? [])
+    .flatMap(m => m.lines.map(l => /1 Added Passive Skill is (.+)/i.exec(l.text)?.[1]))
+    .filter((x): x is string => !!x)
+  const ilvlTier = item.ilvl >= 84 ? 'ilvl 84+ (top tier)' : item.ilvl >= 75 ? 'ilvl 75+' : item.ilvl >= 68 ? 'ilvl 68+' : `ilvl ${item.ilvl}`
+  return { size, passives, notables, enchant, ilvlTier }
 }

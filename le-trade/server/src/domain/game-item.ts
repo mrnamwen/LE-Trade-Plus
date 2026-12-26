@@ -5,6 +5,8 @@ import { asSection, sectionLines, slotOf } from './generator.ts'
 import { affixRules, baseByName, baseTier, catalogBases, catalogUniques, effectOf, withEffect, catalogMods, computeProps, computeStats, pools, renderMod, uniqueByName, uniqueOnlyBase, veiledMods, type CatalogMod } from './catalog.ts'
 import { gemByName, gemItem } from './gems.ts'
 import { miscEntry, miscItem } from './misc.ts'
+import { idolBaseById, idolBaseByName, idolModById } from './idols.ts'
+import { buildMercenaryFromGame, MERCENARY_WARRANT_BASE, MERCENARY_WARRANT_NAME } from './mercenary.ts'
 import type { Item, ItemMod } from './types.ts'
 
 export interface GameMod { id: string; section: 'implicit' | 'explicit' | 'enchant' | 'scourge' | 'hidden'; values: number[] }
@@ -22,6 +24,10 @@ export interface GameItem {
   /** Socket groups, e.g. ["RGB", "G"]. */
   sockets: string[]
   mods: GameMod[]
+  /** Optional Valdo Map metadata exported by MerchantShops.Describe. */
+  valdo?: { reward?: string; foil?: number; area?: string; areaHash?: number }
+  /** Optional Mercenary Warrant metadata exported by MerchantShops.Describe. */
+  mercenary?: { buildHash?: number; className?: string; buildName?: string; level?: number; infamous?: boolean; skills?: string[] }
 }
 
 export class GameItemError extends Error {}
@@ -37,6 +43,33 @@ export function fromGameItem(g: GameItem, id: string): Item {
     const gem = gemByName.get(gemName) ?? (g.base ? gemByName.get(g.baseName ?? '') : undefined)
     if (!gem) throw new GameItemError(`${gemName || g.base || 'gem'}: LE.trade does not trade this gem`)
     return { ...gemItem(gem, Math.max(1, g.gemLevel ?? 1), g.quality, g.corrupted), id }
+  }
+  // Mercenary Warrants (always supported regardless of league).
+  if (g.base === MERCENARY_WARRANT_BASE || g.mercenary) {
+    const meta = buildMercenaryFromGame(g.mercenary ?? { level: g.ilvl })
+    if (meta) {
+      return {
+        id, name: `${meta.infamous ? 'Infamous ' : ''}${meta.buildName}`, baseType: MERCENARY_WARRANT_NAME,
+        slot: 'map', category: 'mercenary', class: 'MercenaryWarrant', rarity: meta.infamous ? 'unique' : 'rare',
+        ilvl: meta.level, w: 1, h: 1, meta: false, mercenary: meta, stats: {},
+        mods: meta.skills.map((s, idx) => ({ id: `merc_skill_${idx}`, name: s, kind: 'prefix' as const, tier: 1, level: meta.level, values: [], lines: [{ text: `Skill: ${s}` }] })),
+      }
+    }
+  }
+  // Atlas Idols (ALWAYS supported for player-owned items regardless of LE_IDOLS).
+  const idolBase = (g.base ? idolBaseById.get(g.base) : undefined) ?? (g.baseName ? idolBaseByName.get(g.baseName) : undefined)
+  if (idolBase) {
+    const mods: ItemMod[] = g.mods.filter(m => m.section === 'explicit').map(m => {
+      const def = idolModById.get(m.id)
+      const text = def ? def.stats.map((s, idx) => `${s.id.replace(/^map_/, '').replace(/_/g, ' ')}: ${m.values[idx] ?? s.min}`).join('; ') : m.id
+      return { id: m.id, name: def?.name ?? '', kind: def?.kind ?? 'prefix', tier: 1, level: def?.level ?? 68, values: m.values, lines: [{ text }] }
+    })
+    return {
+      id, name: g.name ?? idolBase.name, baseType: idolBase.name, slot: 'jewel', category: 'idol', class: 'AtlasRelic',
+      rarity: g.rarity === 'magic' || g.rarity === 'rare' ? g.rarity : 'normal',
+      ilvl: g.ilvl || idolBase.dropLevel, w: idolBase.w, h: idolBase.h, meta: false, mods, stats: {},
+      ...(g.corrupted ? { corrupted: true } : {}), ...(g.identified ? {} : { identified: false as const }),
+    }
   }
   // Corpses, embers, fragments, logbooks ... (misc.ts): priced by base (a unique relic by its name), contents not read.
   const misc = g.base ? miscEntry(g.base, g.rarity === 'unique' ? g.name : undefined) : undefined
@@ -159,7 +192,32 @@ export function fromGameItem(g: GameItem, id: string): Item {
     req: { level: reqLevel, str: Math.round(base.req.str * scale), dex: Math.round(base.req.dex * scale), int: Math.round(base.req.int * scale) },
   }
   const tier = base.category === 'map' ? Number(/Tier (\d+)/.exec(base.name)?.[1] ?? (base.name === 'Valdo Map' ? 17 : 0)) : 0
-  if (tier) item.map = { tier, ...(blight ? { blight } : {}) }
+  if (tier) {
+    const isValdo = base.name === 'Valdo Map' || !!g.valdo?.reward
+    if (isValdo && g.valdo?.reward) {
+      const rewardUnique = uniqueByName.get(g.valdo.reward.replace(/^Foulborn /, ''))
+      const rewardItem: Item | undefined = rewardUnique ? {
+        id: `${id}:reward`, name: g.valdo.reward, baseType: rewardUnique.base, class: rewardUnique.category,
+        category: rewardUnique.category, slot: 'unique', rarity: 'unique', ilvl: 84, w: rewardUnique.w, h: rewardUnique.h,
+        meta: false, icon: rewardUnique.icon,
+      } : undefined
+      const isVoid = g.mods.some(m => m.id === 'MapSupporterVoidOnDeath' || /void/i.test(m.id))
+      item.map = {
+        tier: 17,
+        ...(blight ? { blight } : {}),
+        valdo: {
+          rewardName: g.valdo.reward,
+          foil: g.valdo.foil ?? 1,
+          ...(g.valdo.area ? { areaId: g.valdo.area } : {}),
+          ...(g.valdo.areaHash != null ? { areaHash: g.valdo.areaHash } : {}),
+          isVoid,
+        },
+        ...(rewardItem ? { reward: rewardItem } : {}),
+      }
+    } else {
+      item.map = { tier, ...(blight ? { blight } : {}) }
+    }
+  }
   item.props = computeProps(item, base)
   item.stats = computeStats(item)
   return item

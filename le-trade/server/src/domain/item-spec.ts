@@ -34,6 +34,10 @@ export interface GiveSpec {
   originator?: true
   /** A unique map (maps.ts): the bridge makes LocalExile's named map of this name. */
   uniqueMap?: string
+  /** Real Valdo Map payload (ValdoMaps.cs parity). */
+  valdo?: { reward: string; foil: number; areaId?: string; areaHash?: number }
+  /** Real Mercenary Warrant payload (MercenaryModule parity). */
+  mercenary?: { buildHash: number; level: number; skillHashes?: number[]; flavourHash?: number }
 }
 
 const words = JSON.parse(readFileSync(join(DATA_DIR, 'items', 'words.json'), 'utf8')) as { list: number; key: number; text: string }[]
@@ -67,6 +71,42 @@ export function toGiveSpec(item: Item): GiveSpec {
   if (item.rarity === 'gem') return {
     base: item.baseType, rarity: 'normal', itemLevel: 1, quality: item.quality ?? 0, identified: true, mods: [],
     ...(item.corrupted ? { states: ['corrupted'] } : {}), gem: { name: item.name, level: item.gem?.level ?? 1, quality: item.quality ?? 0 },
+  }
+  if (item.mercenary) {
+    return {
+      base: 'Metadata/Items/MapFragments/MercenaryWarrant',
+      rarity: 'rare',
+      itemLevel: Math.max(1, Math.min(84, item.mercenary.level)),
+      quality: 0,
+      identified: true,
+      mods: [],
+      mercenary: {
+        buildHash: item.mercenary.buildHash,
+        level: item.mercenary.level,
+        ...(item.mercenary.skillHashes?.length ? { skillHashes: item.mercenary.skillHashes } : {}),
+        ...(item.mercenary.flavourHash ? { flavourHash: item.mercenary.flavourHash } : {}),
+      },
+    }
+  }
+  if (item.category === 'idol') {
+    const idMap: Record<string, string> = {
+      'Minor Idol': 'Metadata/Items/Relics/AtlasRelic1x1',
+      'Kamasan Idol': 'Metadata/Items/Relics/AtlasRelic1x2',
+      'Totemic Idol': 'Metadata/Items/Relics/AtlasRelic1x3',
+      'Noble Idol': 'Metadata/Items/Relics/AtlasRelic2x1',
+      'Burial Idol': 'Metadata/Items/Relics/AtlasRelic3x1',
+      'Conqueror Idol': 'Metadata/Items/Relics/AtlasRelic2x2',
+    }
+    const base = idMap[item.baseType] ?? baseByName.get(item.baseType)?.id
+    if (!base) throw new SpecError(`unknown idol base "${item.baseType}"`)
+    return {
+      base,
+      rarity: (item.rarity ?? 'rare') as GiveSpec['rarity'],
+      itemLevel: Math.max(68, Math.min(100, item.ilvl)),
+      quality: 0,
+      identified: item.identified !== false,
+      mods: (item.mods ?? []).map(m => modOf(m, 'explicit')),
+    }
   }
   if (item.misc) {
     const kind = miscGroup(item.misc.group)?.kind
@@ -113,6 +153,12 @@ export function toGiveSpec(item: Item): GiveSpec {
   }
   if (item.map?.blight) spec.blight = item.map.blight
   if (item.map?.originator) spec.originator = true
+  if (item.map?.valdo) spec.valdo = {
+    reward: item.map.valdo.rewardName,
+    foil: item.map.valdo.foil,
+    ...(item.map.valdo.areaId ? { areaId: item.map.valdo.areaId } : {}),
+    ...(item.map.valdo.areaHash ? { areaHash: item.map.valdo.areaHash } : {}),
+  }
   if (rarity === 'rare') { const n = rareNameKeys(item.name); if (n) spec.name = n }
   if (rarity === 'unique') spec.unique = plainName
   return spec

@@ -247,6 +247,8 @@ sealed class PriceCheckWindow : IDisposable
         ui.TextWrapped(card.Title, card.Kind == "currency" ? Rarity[5] : card.FrameType >= 0 && card.FrameType < Rarity.Length ? Rarity[card.FrameType] : White);
         ui.Separator();
         Price(ui, card);
+        if (ClientSettings.ShowTimelessSummary && card.Timeless is { } ts) Timeless(ui, ts);
+        if (ClientSettings.ShowTimelessSummary && card.Cluster is { } cl) Cluster(ui, cl);
         if (card.Trend is { } trend) Trend(ui, card, trend);
         if (card.Craft is { } craft) Craft(ui, card, craft);
         foreach (var (text, deadly) in card.Warnings) ui.TextWrapped(text, deadly ? Red : Orange);
@@ -281,6 +283,27 @@ sealed class PriceCheckWindow : IDisposable
             $"Cheapest listed: {card.Money(l.CheapestChaos)}, {l.Total} on the market",
             $"最低挂单：{card.Money(l.CheapestChaos)}，市场共 {l.Total} 件"));
         if (card.Message is { } message && card.Kind != "map") ui.TextWrapped(message, Dim);
+    }
+
+    static void Timeless(IOverlayDraw ui, CardTimeless ts)
+    {
+        string rank = ts.SeedPercentile is { } pct
+            ? ClientLocale.Pick(FormattableString.Invariant($" · Top {Math.Max(0.1, (1 - pct) * 100):0.0}%"), FormattableString.Invariant($" · 前 {Math.Max(0.1, (1 - pct) * 100):0.0}%"))
+            : "";
+        ui.TextColored(Gold, $"{ts.Conqueror} -> {ts.Keystone}{rank}");
+        if (ts.BestSocket is { Length: > 0 } sock)
+            ui.TextDisabled(ClientLocale.Pick($"Best socket: {sock} ({ts.Buyers}/{ts.Builds} builds)", $"最佳插槽：{sock}（{ts.Buyers}/{ts.Builds} 流派）"));
+        if (ts.Highlights.Count > 0)
+            ui.TextWrapped(string.Join(", ", ts.Highlights), Blue);
+    }
+
+    static void Cluster(IOverlayDraw ui, CardCluster cl)
+    {
+        ui.TextColored(Rgb(0x1BA29B), ClientLocale.Pick(
+            $"{cl.Size} Cluster · {cl.Passives} passives · {cl.IlvlTier}",
+            $"{cl.Size} 星团 · {cl.Passives} 天赋点 · {cl.IlvlTier}"));
+        if (cl.Notables.Count > 0)
+            ui.TextWrapped(string.Join(", ", cl.Notables), Blue);
     }
 
     static void Trend(IOverlayDraw ui, PriceCheckCard card, CardTrend t)

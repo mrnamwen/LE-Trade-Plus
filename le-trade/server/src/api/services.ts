@@ -9,10 +9,26 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import type { BridgeClient } from '../domain/localexile.ts'
 import { AURA_BOTS, BOT_MINUTES, bossExtraReward, botBridgePayload, checkBotRental, MAX_BOSS_JOBS, MAX_BOTS, minBulkHandIn, rewardOf, ServiceError, type AuraBot, type BossJob, type GameOwner, type JobRow, type Services } from '../domain/services.ts'
+import { craftOptionsForItem, findCraftableEntry, listCraftableBases, quoteCraftOrder, type CraftOrders, type CraftTargetSpec } from '../domain/craft-orders.ts'
+import { quoteWantedBulk, quoteWantedItem, type WantedBulkSpec, type WantedItemSpec, type WantedOrders } from '../domain/wanted-orders.ts'
+import { fromGameItem } from '../domain/game-item.ts'
+import { toGiveSpec } from '../domain/item-spec.ts'
+import { exchangeChaos, exchangeData } from '../domain/faustus.ts'
+import { league } from '../domain/league.ts'
+import type { SearchBody } from './trade.ts'
+import type { Market } from '../domain/market.ts'
 import type { WealthTracker } from '../domain/wealth.ts'
 import { isProfileName } from '../domain/profile-name.ts'
 
-export function registerServicesApi(app: FastifyInstance, services: Services, wealth: WealthTracker, mod: BridgeClient | null): void {
+export function registerServicesApi(
+  app: FastifyInstance,
+  services: Services,
+  wealth: WealthTracker,
+  mod: BridgeClient | null,
+  craftOrders?: CraftOrders,
+  wantedOrders?: WantedOrders,
+  market?: Market,
+): void {
   /** The player's account and league in game (their stash snapshot), or a 409 saying why there is none. */
   const ownerOf = (p: string, reply: FastifyReply): (GameOwner & { key: string }) | null => {
     if (!isProfileName(p)) { void reply.code(400).send({ error: 'invalid profile name' }); return null }
@@ -80,8 +96,217 @@ export function registerServicesApi(app: FastifyInstance, services: Services, we
             : k.rewardChaos
         return { ...k, rewardChaos, status: r?.status ?? null, due: r?.due ?? null, note: r?.note ?? null }
       }).filter(k => k.status !== 'done'),
+      craftableBases: listCraftableBases(o.snapshot),
+      craftOrders: craftOrders ? craftOrders.list(o.key) : [],
+      myWantedOrders: wantedOrders ? wantedOrders.list(o.key) : [],
       history: rows.filter(r => r.status !== 'accepted' && r.kind !== 'bot').slice(0, 12).map(r => ({ id: r.id, kind: r.kind, status: r.status, at: r.at, note: r.note, job: r.job })),
     }
+  })
+
+  // ---- List of Faustus-tradeable bulk stackables (for Wanted Buy Order picker) ----
+  app.get('/api/le/services/bulk-items', { logLevel: 'warn' }, async () => {
+    const day = market ? market.leagueDayAt(Date.now()) : 1
+    const seed = league().seed
+    const items = Object.entries(exchangeData?.items ?? {})
+      .map(([type, v]) => {
+        const each = exchangeChaos(type, day, seed)
+        return each != null && each > 0 ? { type, name: v.name, cat: v.cat, eachChaos: +each.toFixed(2) } : null
+      })
+      .filter((x): x is { type: string; name: string; cat: string; eachChaos: number } => !!x)
+      .sort((a, b) => a.name.localeCompare(b.name))
+    return { items }
+  })
+
+  // ---- Order a Craft ----
+  app.get<{ Params: { profile: string }; Querystring: { itemId?: string } }>('/api/le/profiles/:profile/services/craft-options', async (req, reply) => {
+    const o = ownerOf(req.params.profile, reply); if (!o) return
+    try {
+      const entry = findCraftableEntry(o.snapshot, Number(req.query.itemId))
+      if (!entry) throw new ServiceError('that item is not a craftable base in your stash or inventory', 404)
+      return craftOptionsForItem(entry.item)
+    } catch (e) { return fail(reply, e) }
+  })
+
+  app.post<{ Params: { profile: string }; Body: { itemId?: number; targets?: CraftTargetSpec[]; insured?: boolean } }>(
+    '/api/le/profiles/:profile/services/craft-orders/quote', async (req, reply) => {
+      const o = ownerOf(req.params.profile, reply); if (!o) return
+      if (!market) return reply.code(500).send({ error: 'market unavailable' })
+      try {
+        const entry = findCraftableEntry(o.snapshot, Number(req.body?.itemId))
+        if (!entry) throw new ServiceError('that item is not a craftable base in your stash or inventory', 404)
+        return quoteCraftOrder(entry.item, req.body?.targets ?? [], !!req.body?.insured, market)
+      } catch (e) { return fail(reply, e) }
+    },
+  )
+
+  app.post<{ Params: { profile: string }; Body: { itemId?: number; targets?: CraftTargetSpec[]; insured?: boolean } }>(
+    '/api/le/profiles/:profile/services/craft-orders', async (req, reply) => {
+      const o = ownerOf(req.params.profile, reply); if (!o) return
+      if (!craftOrders || !market) return reply.code(500).send({ error: 'craft orders unavailable' })
+      try {
+        const itemId = Number(req.body?.itemId)
+        const entry = findCraftableEntry(o.snapshot, itemId)
+        if (!entry) throw new ServiceError('that item is not a craftable base in your stash or inventory', 404)
+        const quote = quoteCraftOrder(entry.item, req.body?.targets ?? [], !!req.body?.insured, market)
+        const r = await mod!.request<{ item: Record<string, unknown>; paidText: string }>('escrow_craft', {
+          account: o.account, league: o.league, itemId,
+          priceChaos: quote.totalChaos, divineChaos: Math.round(services.divineChaos),
+          what: `Craft order (${entry.item.baseType})`,
+        })
+        if (!r.ok) throw new ServiceError(r.message)
+        const escrowed = r.data?.item ? fromGameItem(r.data.item as never, `escrow:${itemId}`) : entry.item
+        const order = craftOrders.create(o.key, o.account, o.league, escrowed, quote)
+        return { ok: true, order, message: `Order placed with ${order.crafter} (${r.data?.paidText ?? `${quote.totalChaos}c`}). ETA ~${quote.estimatedMinutes} min.` }
+      } catch (e) { return fail(reply, e) }
+    },
+  )
+
+  app.post<{ Params: { profile: string; id: string } }>('/api/le/profiles/:profile/services/craft-orders/:id/cancel', async (req, reply) => {
+    const o = ownerOf(req.params.profile, reply); if (!o) return
+    if (!craftOrders) return reply.code(500).send({ error: 'craft orders unavailable' })
+    try {
+      const existing = craftOrders.get(req.params.id, o.key)
+      if (!existing) throw new ServiceError('craft order not found', 404)
+      if (existing.status !== 'waiting') throw new ServiceError('can only cancel an order while waiting for a crafter')
+      const r = await mod!.request('refund', {
+        account: o.account, league: o.league,
+        reward: reward(existing.totalChaos),
+        text: `Craft order cancelled: ${existing.base.baseType}`,
+      })
+      if (!r.ok) throw new ServiceError(r.message)
+      const order = craftOrders.cancel(existing.id, o.key)
+      return { ok: true, order, message: `Cancelled. ${existing.totalChaos}c refunded to Faustus's Earnings — claim your base back.` }
+    } catch (e) { return fail(reply, e) }
+  })
+
+  app.post<{ Params: { profile: string; id: string } }>('/api/le/profiles/:profile/services/craft-orders/:id/claim', async (req, reply) => {
+    const o = ownerOf(req.params.profile, reply); if (!o) return
+    if (!craftOrders) return reply.code(500).send({ error: 'craft orders unavailable' })
+    try {
+      const row = craftOrders.get(req.params.id, o.key)
+      if (!row) throw new ServiceError('craft order not found', 404)
+      if (!['ready', 'missed', 'cancelled_ready'].includes(row.status) || !row.result) {
+        throw new ServiceError('this order is not ready to claim yet')
+      }
+      const spec = toGiveSpec(row.result)
+      const label = row.status === 'ready' ? `Craft order ready: ${row.result.name || row.result.baseType}`
+        : row.status === 'missed' ? `Craft order missed (base returned): ${row.base.baseType}`
+        : `Cancelled craft base returned: ${row.base.baseType}`
+      const r = await mod!.request<{ where?: string }>('deliver', { account: o.account, league: o.league, spec, text: label })
+      if (!r.ok) throw new ServiceError(r.message)
+      const claimed = craftOrders.markClaimed(row.id, o.key, r.data?.where ?? 'stash')
+      return { ok: true, order: claimed, message: r.message }
+    } catch (e) { return fail(reply, e) }
+  })
+
+  // ---- Post a Wanted Request (Buy Orders) ----
+  app.post<{ Params: { profile: string }; Body: { kind?: 'item' | 'bulk'; query?: SearchBody; bidChaos?: number; type?: string; qty?: number; eachChaos?: number } }>(
+    '/api/le/profiles/:profile/services/wanted-orders/quote', async (req, reply) => {
+      const o = ownerOf(req.params.profile, reply); if (!o) return
+      if (!market) return reply.code(500).send({ error: 'market unavailable' })
+      try {
+        if (req.body?.kind === 'bulk') {
+          return quoteWantedBulk(req.body.type ?? '', Number(req.body.qty), Number(req.body.eachChaos), market)
+        }
+        return quoteWantedItem(req.body?.query ?? {}, Number(req.body?.bidChaos), market)
+      } catch (e) { return fail(reply, e) }
+    },
+  )
+
+  app.post<{ Params: { profile: string }; Body: { kind?: 'item' | 'bulk'; query?: SearchBody; bidChaos?: number; type?: string; qty?: number; eachChaos?: number; hours?: number } }>(
+    '/api/le/profiles/:profile/services/wanted-orders', async (req, reply) => {
+      const o = ownerOf(req.params.profile, reply); if (!o) return
+      if (!wantedOrders || !market) return reply.code(500).send({ error: 'wanted orders unavailable' })
+      try {
+        const kind = req.body?.kind === 'bulk' ? 'bulk' : 'item'
+        const quote = kind === 'bulk'
+          ? quoteWantedBulk(req.body?.type ?? '', Number(req.body?.qty), Number(req.body?.eachChaos), market)
+          : quoteWantedItem(req.body?.query ?? {}, Number(req.body?.bidChaos), market)
+        const r = await mod!.request<{ paidText?: string }>('pay', {
+          account: o.account, league: o.league,
+          priceChaos: quote.bidChaos, divineChaos: Math.round(services.divineChaos),
+          what: `Wanted request (${quote.summary})`,
+        })
+        if (!r.ok) throw new ServiceError(r.message)
+        const order = kind === 'bulk'
+          ? wantedOrders.createBulk(o.key, o.account, o.league, req.body!.type!, Number(req.body!.qty), Number(req.body!.eachChaos), Number(req.body?.hours ?? 6))
+          : wantedOrders.createItem(o.key, o.account, o.league, req.body?.query ?? {}, quote.bidChaos, Number(req.body?.hours ?? 6))
+        return { ok: true, order, message: `Posted wanted request for ${quote.summary} (escrowed ${r.data?.paidText ?? `${quote.bidChaos}c`}).` }
+      } catch (e) { return fail(reply, e) }
+    },
+  )
+
+  app.post<{ Params: { profile: string; id: string } }>('/api/le/profiles/:profile/services/wanted-orders/:id/claim', async (req, reply) => {
+    const o = ownerOf(req.params.profile, reply); if (!o) return
+    if (!wantedOrders) return reply.code(500).send({ error: 'wanted orders unavailable' })
+    try {
+      const row = wantedOrders.get(req.params.id, o.key)
+      if (!row) throw new ServiceError('wanted order not found', 404)
+      let deliveredMsg = ''
+      let nextClaimed = row.qtyClaimed
+      if (row.kind === 'item') {
+        if (row.status !== 'ready' || !row.result) throw new ServiceError('no item ready to claim yet')
+        const r = await mod!.request<{ where?: string }>('deliver', {
+          account: o.account, league: o.league, spec: toGiveSpec(row.result),
+          text: `Wanted order filled: ${row.result.name || row.result.baseType}`,
+        })
+        if (!r.ok) throw new ServiceError(r.message)
+        nextClaimed = 1
+        deliveredMsg = r.message
+      } else {
+        const unclaimed = row.qtyFilled - row.qtyClaimed
+        const spec = row.spec as WantedBulkSpec
+        if (unclaimed > 0) {
+          const r = await mod!.request<{ delivered?: number }>('deliver', {
+            account: o.account, league: o.league,
+            stack: { type: spec.type, amount: unclaimed },
+            text: `Wanted bulk filled: ${spec.what}`,
+          })
+          if (!r.ok) throw new ServiceError(r.message)
+          const put = r.data?.delivered ?? unclaimed
+          nextClaimed += put
+          deliveredMsg = r.message
+        }
+      }
+      const isTerminal = row.status === 'ready' || row.status === 'expired' || row.status === 'cancelled'
+      const allClaimed = nextClaimed >= row.qtyFilled
+      let refundMsg = ''
+      if (isTerminal && allClaimed) {
+        const refundChaos = row.status === 'cancelled' ? 0 : Math.max(0, Math.round(row.budgetChaos - row.spentChaos))
+        if (refundChaos > 0) {
+          const rr = await mod!.request('refund', {
+            account: o.account, league: o.league,
+            reward: reward(refundChaos),
+            text: `Wanted order surplus refund`,
+          })
+          if (rr.ok) refundMsg = ` Refunded ${refundChaos}c to Faustus's Earnings.`
+        }
+      }
+      const nextStatus = isTerminal && allClaimed ? 'claimed' : row.status
+      const next = { ...row, qtyClaimed: nextClaimed, status: nextStatus, note: (deliveredMsg + refundMsg).trim() || row.note }
+      wantedOrders.save(next)
+      if (!deliveredMsg && !refundMsg) throw new ServiceError('nothing ready to claim yet')
+      return { ok: true, order: next, message: (deliveredMsg + refundMsg).trim() }
+    } catch (e) { return fail(reply, e) }
+  })
+
+  app.delete<{ Params: { profile: string; id: string } }>('/api/le/profiles/:profile/services/wanted-orders/:id', async (req, reply) => {
+    const o = ownerOf(req.params.profile, reply); if (!o) return
+    if (!wantedOrders) return reply.code(500).send({ error: 'wanted orders unavailable' })
+    try {
+      const existing = wantedOrders.get(req.params.id, o.key)
+      if (!existing) throw new ServiceError('wanted order not found', 404)
+      if (existing.status !== 'open') throw new ServiceError('only open requests can be cancelled')
+      const { row, refundChaos } = wantedOrders.cancel(existing.id, o.key)
+      if (refundChaos > 0) {
+        await mod!.request('refund', {
+          account: o.account, league: o.league,
+          reward: reward(refundChaos),
+          text: `Wanted request cancelled (${row.kind === 'bulk' ? (row.spec as WantedBulkSpec).what : (row.spec as WantedItemSpec).summary})`,
+        })
+      }
+      return { ok: true, order: row, message: refundChaos > 0 ? `Cancelled. ${refundChaos}c refunded to Faustus's Earnings.` : 'Cancelled.' }
+    } catch (e) { return fail(reply, e) }
   })
 
   app.post<{ Params: { profile: string }; Body: { botId?: string } }>('/api/le/profiles/:profile/services/bots', async (req, reply) => {

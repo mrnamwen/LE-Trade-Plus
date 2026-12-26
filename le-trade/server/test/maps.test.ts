@@ -32,7 +32,10 @@ test('listed maps: tier price, Valdo Maps at their reward, quantity shown as a p
   for (const m of plain) assert.equal(fairValueChaos(m, phase), mapTierPrice(m.map!.tier))
   for (const m of valdo) {
     assert.equal(m.baseType, 'Valdo Map')
-    assert.equal(fairValueChaos(m, phase), Math.max(1, fairValueChaos(m.map!.reward!, phase)))
+    assert.ok(m.map!.valdo, 'Valdo Map carries valdo metadata')
+    const p = fairValueChaos(m, phase)
+    const maxP = Math.max(1, fairValueChaos(m.map!.reward!, phase))
+    assert.ok(p >= 1 && p <= maxP, `Valdo Map price ${p} must be in [1, ${maxP}]`)
     assert.ok(itemJson(m, 'Allflame').properties.some((p: { name: string }) => p.name === `Reward: Foil ${m.map!.reward!.name}`))
   }
   const rare = plain.find(m => m.rarity === 'rare')!

@@ -14,6 +14,8 @@ import { farmItem, farmerTable, type FarmedItem } from './farmers.ts'
 import { generateGem } from './gems.ts'
 import { generateMap } from './maps.ts'
 import { generateMisc } from './misc.ts'
+import { generateMercenaryWarrant } from './mercenary.ts'
+import { generateIdol, idolsMarketEnabled } from './idols.ts'
 import { addMovementSpeed, generateItem, generateUnique, maxSockets } from './generator.ts'
 import { applySpecials, floorDivines } from './specials.ts'
 import { needsMovementSpeed, curation, prepareForSale, reasonFloorDivines, wouldList } from './reasons.ts'
@@ -62,7 +64,11 @@ export function makeListing(rng: Rng, ctx: GenCtx, initial = false, forced?: Ite
   // Maps (maps.ts): generation.json mapShare of the rest; corpses, embers, fragments ... (misc.ts): miscShare of the rest.
   const gem = unique ? null : rng.next() < (generation.gemShare ?? 0) ? generateGem(rng, phase)
     : rng.next() < (generation.mapShare ?? 0) ? generateMap(rng, phase)
-    : rng.next() < (generation.miscShare ?? 0) ? generateMisc(rng, phase) : null
+    : rng.next() < (generation.miscShare ?? 0)
+      ? (rng.next() < 0.04 ? generateMercenaryWarrant(rng)
+        : idolsMarketEnabled() && rng.next() < 0.12 ? generateIdol(rng)
+        : generateMisc(rng, phase))
+      : null
   // A seller lists what has a reason to sell (reasons.ts): most junk asking real money, and boots without movement
   // speed, never reach the market; another item is drawn in their place.
   // Tiered generation (stages.json): most items come as a player of a progression stage drawn by league day lists them

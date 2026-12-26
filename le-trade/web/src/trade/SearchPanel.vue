@@ -6,9 +6,26 @@ import SearchSelect, { type SelectOption } from '../shared/SearchSelect.vue'
 import FilterGroups from './FilterGroups.vue'
 import StatFilters from './StatFilters.vue'
 import { runSearch } from './run'
-import { clearSearch, data, results, search, STATUS_OPTIONS } from './store'
+import { buildQuery, clearSearch, data, results, search, STATUS_OPTIONS } from './store'
+import { api } from '../shared/api'
+import { session, toast } from '../shared/session'
 import { trItemLine, enWords } from '../i18n/data'
 import { startLang } from '../i18n/lang'
+
+const emit = defineEmits<{ liveAdded: [] }>()
+
+async function activateLiveSearch() {
+  if (!session.profile) { toast('Sign in first to activate a Live Search', 'error'); return }
+  const defaultName = search.item?.text || search.term || 'Live Search'
+  const query = buildQuery()
+  try {
+    await api('POST', `/api/le/profiles/${encodeURIComponent(session.profile)}/live-searches`, { name: defaultName, query, sound: true, inGameToast: true })
+    toast(`Live Search activated: ${defaultName}`, 'success')
+    emit('liveAdded')
+  } catch (e) {
+    toast((e as Error).message, 'error')
+  }
+}
 
 const itemOptions = computed<(SelectOption & { entry: { type?: string; name?: string; disc?: string } })[]>(() =>
   data.items.flatMap(g => g.entries.map(e => {
@@ -64,7 +81,9 @@ function clear() { clearSearch() }
     </div>
 
     <div class="controls">
-      <div class="controls-left" />
+      <div class="controls-left">
+        <button type="button" class="btn btn-brown" title="Alert in browser and in game when a matching item lists" @click="activateLiveSearch">Activate Live Search</button>
+      </div>
       <button type="button" class="btn btn-blue controls-search" :disabled="results.searching" @click="submit">
         {{ results.searching ? 'Searching…' : 'Search' }}
       </button>

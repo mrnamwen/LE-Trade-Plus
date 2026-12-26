@@ -111,6 +111,94 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
         }
     }
 
+    /// <summary>Batch Autoprice for one Merchant Tab (or all visible Merchant Tabs when <c>tab</c> is omitted).
+    /// Used by the <c>autoprice_tab</c> bridge action, the Web Shop button, the LECE toolbar, and <c>/letrade autoprice</c>.</summary>
+    public async Task<(bool Ok, string Message, JsonObject? Data)> AutoPriceTabAsync(JsonObject request, Action<Player, Func<Player, Task>>? queueLater = null)
+    {
+        string account = (string?)request["account"] ?? "", league = (string?)request["league"] ?? "";
+        int? onlyTab = (int?)request["tab"];
+        string mode = ((string?)request["mode"] ?? "unpriced").Trim().ToLowerInvariant();
+        double factor = Math.Clamp((double?)request["factor"] ?? 1.0, 0.5, 1.5);
+        if (account.Length == 0) return (false, "account is required", null);
+        var player = ServiceDesk.Online(account);
+        if (player is null) return (false, "Log in with a character of that account first.", null);
+        if (player.Character.Ssf) return (false, "Merchant Tabs are not available in SSF.", null);
+        AccountStash trade;
+        try { trade = TradeStashOf(player); }
+        catch (InvalidOperationException e) { return (false, e.Message, null); }
+        var catalog = ItemsFor(player);
+        var targets = new List<(int Tab, uint Id, JsonObject Desc)>();
+        var targetTabs = onlyTab is int idx ? new[] { idx } : [.. trade.Records(null).Where(r => !r.Hidden).Select(r => r.Index)];
+        foreach (int tab in targetTabs)
+        {
+            if (tab < 0 || tab >= trade.Count) continue;
+            var (_, inside) = trade.Inventory(tab);
+            foreach (var placed in inside)
+            {
+                bool hasPrice = !string.IsNullOrWhiteSpace(placed.Item.Note) && !notes.IsAutoprice(placed.Item.Note);
+                if (mode != "all" && hasPrice) continue;
+                targets.Add((tab, placed.Id, Describe(placed.Item, catalog)));
+            }
+        }
+        if (targets.Count == 0)
+            return (true, mode == "all" ? "No items in the selected Merchant Tab." : "No unpriced items in the selected Merchant Tab.",
+                new JsonObject { ["priced"] = 0, ["skipped"] = 0, ["totalChaos"] = 0 });
+
+        int pricedCount = 0, skippedCount = 0;
+        double totalChaos = 0;
+        var changedByTab = new Dictionary<int, List<InventoryItem>>();
+        for (int offset = 0; offset < targets.Count; offset += 250)
+        {
+            var chunk = targets.Skip(offset).Take(250).ToList();
+            var itemsArr = new JsonArray();
+            foreach (var (_, id, desc) in chunk)
+                itemsArr.Add(new JsonObject { ["itemId"] = id, ["item"] = desc });
+            JsonNode? root;
+            try
+            {
+                var payload = new JsonObject { ["items"] = itemsArr, ["factor"] = factor };
+                using var res = await Http.PostAsync($"http://127.0.0.1:{port()}/api/le/game/autoprice",
+                    new StringContent(payload.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+                res.EnsureSuccessStatusCode();
+                root = JsonNode.Parse(await res.Content.ReadAsStringAsync());
+            }
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                return (false, $"LE.trade autoprice request failed: {e.Message}", null);
+            }
+            var notesById = root?["notes"] as JsonObject;
+            var valuesById = root?["values"] as JsonObject;
+            foreach (var (tab, id, _) in chunk)
+            {
+                string idKey = id.ToString(CultureInfo.InvariantCulture);
+                if ((string?)notesById?[idKey] is not { Length: > 0 } note) { skippedCount++; continue; }
+                if (trade.SetItemNote(tab, id, note) is not { } updated) { skippedCount++; continue; }
+                pricedCount++;
+                if (valuesById?[idKey] is { } valNode) totalChaos += (double)valNode;
+                (changedByTab.TryGetValue(tab, out var list) ? list : changedByTab[tab] = []).Add(updated);
+            }
+        }
+        // Push visual updates on the player's own AreaTick (never from the scan timer thread) and only in town/hideout.
+        if (changedByTab.Count > 0)
+        {
+            if (queueLater is not null)
+            {
+                queueLater(player, async p =>
+                {
+                    foreach (var (tab, changed) in changedByTab)
+                        await SendTabChange(p, trade, tab, [.. changed.Select(c => c.Id)], changed, $"le-trade-plus: batch autoprice ({changed.Count} items) tab {tab}");
+                });
+            }
+            else if (InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null)
+            {
+                foreach (var (tab, changed) in changedByTab)
+                    await SendTabChange(player, trade, tab, [.. changed.Select(c => c.Id)], changed, $"le-trade-plus: batch autoprice ({changed.Count} items) tab {tab}");
+            }
+        }
+        string msg = $"Autopriced {pricedCount} item(s)" + (skippedCount > 0 ? $" ({skippedCount} skipped)" : "") + (Math.Abs(factor - 1.0) > 0.005 ? $" at {Math.Round(factor * 100)}%" : "") + ".";
+        return (true, msg, new JsonObject { ["priced"] = pricedCount, ["skipped"] = skippedCount, ["totalChaos"] = Math.Round(totalChaos, 1) });
+    }
+
     /// <summary>The tick work: reads the character's Merchant Tab once a second and writes its snapshot when it changed.</summary>
     public async Task Tick(Player player, double seconds)
     {
@@ -256,7 +344,7 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
         foreach (var (flag, name) in new[] { (ItemInfluence.Shaper, "shaper"), (ItemInfluence.Elder, "elder"), (ItemInfluence.Crusader, "crusader"),
                      (ItemInfluence.Redeemer, "redeemer"), (ItemInfluence.Hunter, "hunter"), (ItemInfluence.Warlord, "warlord") })
             if (item.Influences.HasFlag(flag)) influences.Add(name);
-        return new JsonObject
+        var result = new JsonObject
         {
             ["base"] = type?.Id,
             ["baseName"] = type?.Name,
@@ -277,6 +365,38 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
             ["sockets"] = sockets,
             ["mods"] = mods,
         };
+        if (item.ContentData is { } cd && cd.TryGetValue("valdo.reward", out var valdoReward) && !string.IsNullOrEmpty(valdoReward))
+        {
+            result["valdo"] = new JsonObject
+            {
+                ["reward"] = valdoReward,
+                ["foil"] = cd.TryGetValue("valdo.foil", out var fStr) && int.TryParse(fStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out int f) ? f : 1,
+                ["area"] = cd.TryGetValue("valdo.area", out var a) ? a : null,
+            };
+        }
+        if (item.MercenaryContract is not null && GameServer.Modules.Mercenary.MercenaryModule.TryParseWarrant(item) is { } wb)
+        {
+            var build = GameServer.Modules.Mercenary.MercenaryTables.Builds.FirstOrDefault(b => b.Row == wb.BuildRow);
+            var clsObj = GameServer.Modules.Mercenary.MercenaryTables.Classes.FirstOrDefault(c => c.Row == wb.ClassRow);
+            var skillTable = GameServer.Core.ClientTables.TableOrEmpty("MercenarySkills");
+            var skillNames = new JsonArray();
+            foreach (var rs in wb.Skills)
+            {
+                var sRow = skillTable.Row(rs.SkillRow);
+                string sName = sRow?.TextOrNull("Name") ?? $"Skill #{rs.SkillRow}";
+                skillNames.Add((JsonNode)sName);
+            }
+            result["mercenary"] = new JsonObject
+            {
+                ["buildHash"] = build?.Hash16 ?? 0,
+                ["buildName"] = build?.Name ?? "Mercenary",
+                ["className"] = clsObj?.Id ?? "Mercenary",
+                ["level"] = wb.Level,
+                ["infamous"] = build?.Infamous ?? false,
+                ["skills"] = skillNames,
+            };
+        }
+        return result;
     }
 }
 

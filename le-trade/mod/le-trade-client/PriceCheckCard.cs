@@ -18,6 +18,8 @@ sealed record CardListing(string Price, string Name, string Seller, string Statu
 sealed record CardListings(string SearchId, int Total, double? CheapestChaos, IReadOnlyList<CardListing> Rows);
 sealed record CardTrend(string Label, float[] Points, double Last, int Change, int Days);
 sealed record CardCraft(string Summary, int Dead, string? Path, string? NotInLocalExile, IReadOnlyList<string> Formula);
+sealed record CardTimeless(string Conqueror, string Keystone, double? SeedPercentile, int Buyers, int Builds, string? BestSocket, IReadOnlyList<string> Highlights);
+sealed record CardCluster(string Size, int Passives, string IlvlTier, IReadOnlyList<string> Notables);
 
 /// <summary>
 /// The LE.trade server's answer to POST /api/le/price-check (price-check.ts), ready to draw. The web page /overlay shows the
@@ -33,6 +35,8 @@ sealed class PriceCheckCard
     public string? Message, Stack;
     public CardCraft? Craft;
     public CardTrend? Trend;
+    public CardTimeless? Timeless;
+    public CardCluster? Cluster;
     public IReadOnlyList<(string Text, bool Deadly)> Warnings = [];
     public IReadOnlyList<string> Unmatched = [], Relaxed = [];
     public IReadOnlyList<CardFilter> Filters = [];
@@ -79,6 +83,8 @@ sealed class PriceCheckCard
         if (r.TryGetProperty("listings", out var l)) card.Listings = ReadListings(l, DateTimeOffset.UtcNow);
         if (r.TryGetProperty("breakdown", out var b)) card.Craft = ReadCraft(b);
         if (r.TryGetProperty("history", out var h)) card.Trend = ReadTrend(h);
+        if (r.TryGetProperty("timeless", out var ts) && ts.ValueKind == JsonValueKind.Object) card.Timeless = ReadTimeless(ts);
+        if (r.TryGetProperty("cluster", out var cl) && cl.ValueKind == JsonValueKind.Object) card.Cluster = ReadCluster(cl);
         return card;
     }
 
@@ -116,6 +122,26 @@ sealed class PriceCheckCard
             }),
         ]);
     }
+
+    static CardTimeless ReadTimeless(JsonElement ts)
+    {
+        string? bestSocket = ts.TryGetProperty("bestSocket", out var bs) && bs.ValueKind == JsonValueKind.Object ? Str(bs, "label") : null;
+        var highlights = Items(ts, "highlights").Select(h => $"{(int)(Num(h, "count") ?? 1)}x {Str(h, "name")}").ToList();
+        return new CardTimeless(
+            Str(ts, "conqueror") ?? "",
+            Str(ts, "keystone") ?? "",
+            Num(ts, "seedPercentile"),
+            (int)(Num(ts, "buyers") ?? 0),
+            (int)(Num(ts, "builds") ?? 0),
+            bestSocket,
+            highlights);
+    }
+
+    static CardCluster ReadCluster(JsonElement cl) => new(
+        Str(cl, "size") ?? "",
+        (int)(Num(cl, "passives") ?? 0),
+        Str(cl, "ilvlTier") ?? "",
+        Strings(cl, "notables"));
 
     static CardCraft ReadCraft(JsonElement b)
     {

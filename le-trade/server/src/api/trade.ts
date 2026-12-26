@@ -160,75 +160,106 @@ const onlineOf = (s: { status: string }) => s.status === 'offline' ? null : s.st
 
 const colourCount = (s: string, c: string) => [...s].filter(x => x === c).length
 
-export function search(market: Market, body: SearchBody): string[] {
+export interface CompiledSearch {
+  type?: string
+  name?: string
+  disc?: string
+  terms: string[]
+  category?: string
+  rarity?: string
+  priceMinChaos?: number
+  priceMaxChaos?: number
+  numericFilters: [string, FilterValue | undefined][]
+  colourFilters: (readonly ['sockets' | 'links', FilterValue | undefined])[]
+  boolFilters: [string, FilterValue | undefined][]
+  identified?: string
+  groups: StatGroupQ[]
+  onlineOnly: boolean
+  maxAge?: number
+  emptyResult: boolean
+}
+
+/** Pre-compiles a trade search body for repeated matching (search, Live Search, Wanted Buy Orders). */
+export function compileSearch(market: Market, body: SearchBody): CompiledSearch {
   const q = body.query ?? {}
   const type = text(q.type), name = text(q.name)
   const disc = typeof q.type === 'object' ? q.type?.discriminator : undefined
   const terms = (q.term ?? '').toLowerCase().split(/\s+/).filter(Boolean)
   const blocks = Object.values(q.filters ?? {}).filter((b): b is FilterBlock => !!b && !b.disabled)
   const f: Record<string, FilterValue | undefined> = Object.assign({}, ...blocks.map(b => b.filters ?? {}))
-  const category = f.category?.option ?? undefined
-  const rarity = f.rarity?.option ?? undefined
   const price = f.price
-  const priceMinChaos = set(price?.min) ? price.min * market.toChaos({ amount: 1, currency: price.option ?? 'chaos' }) : undefined
-  const priceMaxChaos = set(price?.max) ? price.max * market.toChaos({ amount: 1, currency: price.option ?? 'chaos' }) : undefined
-  const numericFilters = Object.entries(f).filter(([id, v]) => NUMERIC.has(id) && hasRange(v))
-  const colourFilters = (['sockets', 'links'] as const).map(id => [id, f[id]] as const).filter(([, v]) => v && (v.r || v.g || v.b || v.w))
-  const boolFilters = Object.entries(f).filter(([id, v]) => BOOLEAN.has(id) && v?.option != null)
-  const identified = f.identified?.option
-  const groups = (q.stats ?? []).filter(g => !g.disabled)
-  // Seller status: "any" shows everyone; the other options (online, onlineleague, available, securable) hide offline sellers.
-  const onlineOnly = (q.status?.option ?? 'online') !== 'any'
-  const maxAge = INDEXED_MS[f.indexed?.option ?? '']
-  const now = Date.now()
-  // Every offer has a fixed price; "unpriced" (offers without a buyout) therefore finds nothing.
-  if (f.sale_type?.option === 'unpriced') return []
-  // "Character Class" finds class-restricted items only; none of the listed items carries a class requirement.
-  if (f.class?.option) return []
+  return {
+    type, name, disc, terms,
+    category: f.category?.option ?? undefined,
+    rarity: f.rarity?.option ?? undefined,
+    priceMinChaos: set(price?.min) ? price.min * market.toChaos({ amount: 1, currency: price.option ?? 'chaos' }) : undefined,
+    priceMaxChaos: set(price?.max) ? price.max * market.toChaos({ amount: 1, currency: price.option ?? 'chaos' }) : undefined,
+    numericFilters: Object.entries(f).filter(([id, v]) => NUMERIC.has(id) && hasRange(v)),
+    colourFilters: (['sockets', 'links'] as const).map(id => [id, f[id]] as const).filter(([, v]) => v && (v.r || v.g || v.b || v.w)),
+    boolFilters: Object.entries(f).filter(([id, v]) => BOOLEAN.has(id) && v?.option != null),
+    identified: f.identified?.option ?? undefined,
+    groups: (q.stats ?? []).filter(g => !g.disabled),
+    // Seller status: "any" shows everyone; the other options (online, onlineleague, available, securable) hide offline sellers.
+    onlineOnly: (q.status?.option ?? 'online') !== 'any',
+    maxAge: INDEXED_MS[f.indexed?.option ?? ''],
+    // Every offer has a fixed price; "unpriced" finds nothing. "Character Class" finds class-restricted items only.
+    emptyResult: f.sale_type?.option === 'unpriced' || !!f.class?.option,
+  }
+}
 
-  const hits: Offer[] = []
-  for (const o of market.offers.values()) {
-    const it = o.item
-    if (onlineOnly && sellerOf(o).status === 'offline') continue
-    if (maxAge !== undefined && now - o.indexedAt > maxAge) continue
-    if (type && !typeMatches(it, type, disc)) continue
-    if (name && it.name !== name) continue
-    if (terms.length) {
-      const hay = `${it.name} ${it.baseType}`.toLowerCase()
-      if (!terms.every(t => hay.includes(t))) continue
-    }
-    if (category && !categoryMatches(categoryOf(it), category)) continue
-    if (rarity && (rarity === 'nonunique' ? rarityOf(it) === 'unique'
-      : rarity === 'uniquefoil' ? rarityOf(it) !== 'unique' || !it.foil : rarityOf(it) !== rarity)) continue
-    if (priceMinChaos !== undefined && o.priceChaos < priceMinChaos) continue
-    if (priceMaxChaos !== undefined && o.priceChaos > priceMaxChaos) continue
-    if (identified && (identified === 'false') !== (it.identified === false)) continue
-    if (numericFilters.some(([id, r]) => !inRange(numeric(o, id), r))) continue
-    if (boolFilters.some(([id, v]) => (v!.option === 'true') !== flag(it, id))) continue
-    if (colourFilters.some(([id, v]) => {
-      const sockets = it.sockets ?? []
-      const s = id === 'links' ? sockets.reduce((a, g) => (g.length > a.length ? g : a), '') : sockets.join('')
-      return colourCount(s, 'R') < (v!.r ?? 0) || colourCount(s, 'G') < (v!.g ?? 0) || colourCount(s, 'B') < (v!.b ?? 0) || colourCount(s, 'W') < (v!.w ?? 0)
-    })) continue
+/** Tests a single Offer against a CompiledSearch. */
+export function matchesOffer(o: Offer, c: CompiledSearch, now = Date.now()): boolean {
+  if (c.emptyResult) return false
+  const it = o.item
+  if (c.onlineOnly && sellerOf(o).status === 'offline') return false
+  if (c.maxAge !== undefined && now - o.indexedAt > c.maxAge) return false
+  if (c.type && !typeMatches(it, c.type, c.disc)) return false
+  if (c.name && it.name !== c.name) return false
+  if (c.terms.length) {
+    const hay = `${it.name} ${it.baseType}`.toLowerCase()
+    if (!c.terms.every(t => hay.includes(t))) return false
+  }
+  if (c.category && !categoryMatches(categoryOf(it), c.category)) return false
+  if (c.rarity && (c.rarity === 'nonunique' ? rarityOf(it) === 'unique'
+    : c.rarity === 'uniquefoil' ? rarityOf(it) !== 'unique' || !it.foil : rarityOf(it) !== c.rarity)) return false
+  if (c.priceMinChaos !== undefined && o.priceChaos < c.priceMinChaos) return false
+  if (c.priceMaxChaos !== undefined && o.priceChaos > c.priceMaxChaos) return false
+  if (c.identified && (c.identified === 'false') !== (it.identified === false)) return false
+  if (c.numericFilters.some(([id, r]) => !inRange(numeric(o, id), r))) return false
+  if (c.boolFilters.some(([id, v]) => (v!.option === 'true') !== flag(it, id))) return false
+  if (c.colourFilters.some(([id, v]) => {
+    const sockets = it.sockets ?? []
+    const s = id === 'links' ? sockets.reduce((a, g) => (g.length > a.length ? g : a), '') : sockets.join('')
+    return colourCount(s, 'R') < (v!.r ?? 0) || colourCount(s, 'G') < (v!.g ?? 0) || colourCount(s, 'B') < (v!.b ?? 0) || colourCount(s, 'W') < (v!.w ?? 0)
+  })) return false
 
+  if (c.groups.length) {
     const stats = statsOf(it)
-    let ok = true
-    for (const g of groups) {
+    for (const g of c.groups) {
       const filters = (g.filters ?? []).filter(x => !x.disabled)
       if (!filters.length) continue
       const matches = filters.map(x => x.id in stats && inRange(stats[x.id], x.value))
       const t = g.type ?? 'and'
-      if (t === 'and' && !matches.every(Boolean)) ok = false
-      else if (t === 'not' && matches.some(Boolean)) ok = false
-      else if (t === 'if' && filters.some((x, i) => x.id in stats && !matches[i])) ok = false
-      else if (t === 'count' && !inRange(matches.filter(Boolean).length, hasRange(g.value) ? g.value : { min: 1 })) ok = false
+      if (t === 'and' && !matches.every(Boolean)) return false
+      else if (t === 'not' && matches.some(Boolean)) return false
+      else if (t === 'if' && filters.some((x, i) => x.id in stats && !matches[i])) return false
+      else if (t === 'count' && !inRange(matches.filter(Boolean).length, hasRange(g.value) ? g.value : { min: 1 })) return false
       else if (t === 'weight' || t === 'weight2') {
         const total = filters.reduce((s, x) => s + (stats[x.id] ?? 0) * (x.value?.weight ?? 1), 0)
-        if (!inRange(total, g.value)) ok = false
+        if (!inRange(total, g.value)) return false
       }
-      if (!ok) break
     }
-    if (ok) hits.push(o)
+  }
+  return true
+}
+
+export function search(market: Market, body: SearchBody): string[] {
+  const c = compileSearch(market, body)
+  if (c.emptyResult) return []
+  const now = Date.now()
+  const hits: Offer[] = []
+  for (const o of market.offers.values()) {
+    if (matchesOffer(o, c, now)) hits.push(o)
   }
   // Sort: price (default), or a numeric property / "stat.<id>" as on the official site.
   const [key, dirName] = Object.entries(body.sort ?? {})[0] ?? ['price', 'asc']
@@ -316,6 +347,7 @@ export const itemCategoryOptions: { id: string; text: string }[] = [
     { id: 'accessory', text: 'Any Accessory' }, { id: 'accessory.amulet', text: 'Amulet' }, { id: 'accessory.belt', text: 'Belt' },
     { id: 'accessory.ring', text: 'Ring' }, { id: 'accessory.trinket', text: 'Trinket' },
     { id: 'jewel', text: 'Any Jewel' }, { id: 'jewel.base', text: 'Base Jewel' }, { id: 'jewel.abyss', text: 'Abyss Jewel' }, { id: 'jewel.cluster', text: 'Cluster Jewel' },
+    { id: 'idol', text: 'Atlas Idol' }, { id: 'mercenary', text: 'Mercenary Warrant' },
     { id: 'flask', text: 'Any Flask' }, { id: 'tincture', text: 'Tincture' }, { id: 'map', text: 'Map' },
     { id: 'gem', text: 'Any Gem' }, { id: 'gem.activegem', text: 'Skill Gem' }, { id: 'gem.supportgem', text: 'Support Gem' },
     { id: 'gem.supportgemplus', text: 'Awakened Support Gem' },

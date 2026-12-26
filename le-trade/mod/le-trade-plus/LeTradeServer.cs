@@ -58,18 +58,22 @@ sealed partial class LeTradeServer
 
     readonly IModContext _mod;
     readonly ServerChoices _choices;
+    readonly bool _idolsPresent;
     readonly string _bundle;
 
-    public LeTradeServer(IModContext mod, ServerChoices choices)
+    public LeTradeServer(IModContext mod, ServerChoices choices, bool idolsPresent = false)
     {
         _mod = mod;
         _choices = choices;
+        _idolsPresent = idolsPresent;
         _bundle = Path.Combine(mod.Folder, "server", "le-trade-server.mjs");
     }
 
     public int Port => _choices.Port;
 
     /// <summary>The address a player on this machine opens.</summary>
+    string EffectiveTuning => $"{_choices.Tuning}/idols={(_idolsPresent ? 1 : 0)}";
+
     public string LocalUrl => $"http://localhost:{_choices.Port}/";
 
     /// <summary>Starts the server, or keeps the one already running for this bundle and these settings. Only the Gateway
@@ -89,7 +93,7 @@ sealed partial class LeTradeServer
         string hash = Hash(_bundle);
         if (Recorded() is { } running)
         {
-            if (running.Hash == hash && running.Port == _choices.Port && running.Lan == _choices.Lan && running.Tuning == _choices.Tuning && Alive(running.Pid, running.Started))
+            if (running.Hash == hash && running.Port == _choices.Port && running.Lan == _choices.Lan && running.Tuning == EffectiveTuning && Alive(running.Pid, running.Started))
             {
                 Job.Assign(running.Pid, _mod);
                 _mod.Log($"LE.trade server already running (pid {running.Pid}) at {LocalUrl}");
@@ -146,6 +150,8 @@ sealed partial class LeTradeServer
         info.Environment["LE_CLOCK_SPEED"] = _choices.MarketSpeed.ToString(CultureInfo.InvariantCulture);
         info.Environment["LE_REASON_MIN_CHAOS"] = _choices.ReasonMinChaos.ToString(CultureInfo.InvariantCulture);
         info.Environment["LE_REVALUE_MINUTES"] = tuned.RevalueMinutes.ToString(CultureInfo.InvariantCulture);
+        // Auto-detected Idols mod presence (no manual config toggle).
+        info.Environment["LE_IDOLS"] = _idolsPresent ? "1" : "0";
         // The cap on new listings a minute (market.ts). Normal/Magic/Rare items are priced by Cost-to-Recreate only.
         info.Environment["LE_MAX_RESTOCK"] = Math.Max(0, _choices.MaxRestock).ToString(CultureInfo.InvariantCulture);
         // The rates liveeconomy publishes to the Gateway (ExchangeRateStore.File); without them LE.trade uses poe.ninja's.
@@ -226,7 +232,7 @@ sealed partial class LeTradeServer
             ["bundle"] = running.Hash,
             ["port"] = running.Port,
             ["lan"] = running.Lan,
-            ["tuning"] = running.Tuning,
+            ["tuning"] = EffectiveTuning,
             ["language"] = _choices.Language,
             ["url"] = LocalUrl,
         };
@@ -245,7 +251,7 @@ sealed partial class LeTradeServer
             ["bundle"] = hash,
             ["port"] = _choices.Port,
             ["lan"] = _choices.Lan,
-            ["tuning"] = _choices.Tuning,
+            ["tuning"] = EffectiveTuning,
             ["language"] = _choices.Language,
             ["url"] = LocalUrl,
         };

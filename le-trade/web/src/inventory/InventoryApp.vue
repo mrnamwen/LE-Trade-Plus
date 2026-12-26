@@ -60,6 +60,20 @@ async function load() {
 function selectTab(i: number) { inv.tab = i; void load() }
 function changed() { void load(); void refresh() }
 
+const autopricePct = ref(100)
+const autopricing = ref(false)
+async function autopriceCurrentTab(mode: 'unpriced' | 'all') {
+  if (!session.profile || !shopTab.value || !merchantTabs.value) return
+  autopricing.value = true
+  try {
+    const r = await api<{ message?: string }>('POST', profileUrl(session.profile, '/merchant/autoprice'), {
+      tab: inv.tab - 1, mode, factor: Math.min(1.5, Math.max(0.5, (autopricePct.value || 100) / 100)),
+    })
+    toast(r.message ?? 'Autopriced tab', 'success')
+    changed()
+  } catch (e) { toast((e as Error).message, 'error') } finally { autopricing.value = false }
+}
+
 // ---------- hover tooltip ----------
 const hover = reactive({ item: null as ApiItem | null, x: 0, y: 0 })
 const popup = ref<HTMLElement>()
@@ -168,6 +182,11 @@ function sideTab(t: string) { location.href = t === 'search' ? '/trade' : `/trad
             <button v-for="t in inv.tabs" :key="t.i" type="button" class="stash-tab" :class="{ active: inv.tab === t.i, shop: t.merchant }"
               :style="t.merchant && t.colour && t.n !== 'Shop' ? { borderColor: `rgb(${t.colour.r},${t.colour.g},${t.colour.b})` } : undefined" @click="selectTab(t.i)">{{ t.n }}</button>
           </div>
+          <div v-if="shopTab && merchantTabs" class="inv-autoprice-bar">
+            <label class="inv-ap-lbl">Price at <input v-model.number="autopricePct" type="number" min="50" max="150" step="5" class="field inv-ap-pct">%</label>
+            <button type="button" class="btn btn-small btn-brown" :disabled="autopricing" @click="autopriceCurrentTab('unpriced')">Autoprice Unpriced</button>
+            <button type="button" class="btn btn-small" :disabled="autopricing" @click="autopriceCurrentTab('all')">Reprice Tab</button>
+          </div>
           <div class="grid stash-grid" :style="{ width: STASH_W * CELL + 'px', height: STASH_H * CELL + 'px' }">
             <div v-for="it in inv.stash" :key="it.id" class="grid-item" :class="'r-' + RARITY[it.frameType]" :style="gridStyle(it)"
               @mouseenter="enter(it, $event)" @mouseleave="hover.item = null" @mousedown="down(it, 'stash', $event)">
@@ -240,6 +259,9 @@ function sideTab(t: string) { location.href = t === 'search' ? '/trade' : `/trad
 .char-refresh { margin-left: auto; }
 
 .inv-panels { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+.inv-autoprice-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 4px; }
+.inv-ap-lbl { font-size: 12px; color: #9c8a6c; display: flex; align-items: center; gap: 4px; }
+.inv-ap-pct { width: 58px; padding: 2px 4px; }
 .panel { padding: 0 12px 12px; border: 1px solid #4a3f2c; background: linear-gradient(180deg, #17130d, #0b0907); box-shadow: inset 0 0 0 3px #000, inset 0 0 0 4px #2c2519, 0 6px 24px rgba(0, 0, 0, 0.7); }
 .panel-title {
   margin: 0 -12px 10px; padding: 6px 0; text-align: center; color: var(--text-light); font: 600 20px var(--font-title); letter-spacing: 0.1em;

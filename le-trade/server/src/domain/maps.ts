@@ -8,11 +8,15 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DATA_DIR } from '../paths.ts'
-import { MAP_PROPERTY_STATS, baseByName, computeStats } from './catalog.ts'
+import { MAP_PROPERTY_STATS, baseByName, computeStats, uniqueByName } from './catalog.ts'
 import { generateUnique, poolOf, rareName, rollMod } from './generator.ts'
 import { blightedMapPrice, pointsAt } from './misc.ts'
 import type { Rng } from './rng.ts'
-import type { Item, ItemMod, Phase } from './types.ts'
+import type { Item, ItemMod, Phase, ValdoMeta } from './types.ts'
+
+interface ValdoOutcome { mapName: string; areaId: string | null; areaName: string; areaHash: number; reward: string; foil: number; weight: number }
+interface ValdoModDef { id: string; weight: number; families: number[]; stats: { id: string; min: number; max: number }[]; isVoid: boolean; difficulty: number }
+export const valdoDb = JSON.parse(readFileSync(join(DATA_DIR, 'items', 'valdo.json'), 'utf8')) as { outcomes: ValdoOutcome[]; mods: ValdoModDef[] }
 
 const VALDO = 'Valdo Map', NIGHTMARE = 'Nightmare Map'
 /** Shares of listed maps: Valdo Maps, Nightmare Maps, unique maps; the rest are generic tier 1-16 maps. */
@@ -46,9 +50,15 @@ export const NIGHTMARE_MAP_ID = 'Metadata/Items/Maps/MapKeyNightmareBoss'
 const uniqueMapPrice = (tier: number) => 4 + tier
 
 /** A map's price: its tier's, a Blighted map's by its tier on the league day, a Nightmare or unique map's, x more for
- *  Originator influence and 8 mods; a Valdo Map its reward unique's (`price` values the unique). */
+ *  Originator influence and 8 mods; a Valdo Map its reward unique's (`price` values the unique) x void/difficulty factor. */
 export function mapPrice(item: Item, price: (unique: Item) => number, day = 0): number {
   const m = item.map
+  if (m?.valdo) {
+    const rewardValue = m.reward ? price(m.reward) : 50
+    const voidMult = m.valdo.isVoid ? 0.35 : 0.90
+    const diffMult = Math.max(0.5, 1.0 - Math.max(0, (m.valdo.difficulty ?? 1) - 6) * 0.04)
+    return Math.max(1, Math.round(rewardValue * voidMult * diffMult))
+  }
   if (m?.reward) return price(m.reward)
   if (m?.blight) return blightedMapPrice(m.tier, m.blight === 'ravaged', day) ?? mapTierPrice(m.tier)
   const base = item.rarity === 'unique' ? uniqueMapPrice(m?.tier ?? 1) : item.baseType === NIGHTMARE ? nightmareMapPrice(day) : mapTierPrice(m?.tier ?? 1)
@@ -98,13 +108,64 @@ function uniqueMap(rng: Rng): Item | null {
   return item
 }
 
-/** A Valdo Map: rare, six mods, a reward unique (shown as a foil, priced as the unique). */
+/** A Valdo Map: rare, 4-7 real MapSupporter* mods from valdo.json (25% void chance), real outcome layout + foil reward. */
 function valdoMap(rng: Rng, phase: Phase): Item | null {
-  const base = baseByName.get(VALDO), reward = generateUnique(rng, phase)
-  if (!base || !reward) return null
+  const base = baseByName.get(VALDO)
+  if (!base) return null
+  const outcome = valdoDb.outcomes.length
+    ? rng.weighted(valdoDb.outcomes, o => o.weight)
+    : undefined
+  const catU = outcome
+    ? (uniqueByName.get(outcome.reward) ?? uniqueByName.get(outcome.reward.replace(/\s*\([^)]*\)$/, '')))
+    : undefined
+  const reward: Item | null = catU ? {
+    id: randomUUID(), name: catU.name, baseType: catU.base, class: catU.category,
+    category: catU.category, slot: 'unique', rarity: 'unique', ilvl: 84, w: catU.w, h: catU.h,
+    meta: false, icon: catU.icon,
+  } : generateUnique(rng, phase)
   const item = mapItem(rareName(rng, base), VALDO, 17, 'rare')
-  item.map = { tier: 17, reward: { ...reward, foil: undefined, foilFactor: undefined, foilMinDivines: undefined } }
-  rollMapMods(rng, item, base.pool, [3, 3])
+  const chosenMods: ValdoModDef[] = []
+  const usedFamilies = new Set<number>()
+  const voidMod = valdoDb.mods.find(m => m.isVoid)
+  const isVoid = !!(voidMod && rng.next() < 0.25)
+  if (isVoid && voidMod) {
+    chosenMods.push(voidMod)
+    voidMod.families.forEach(f => usedFamilies.add(f))
+  }
+  const modCount = rng.int(4, 7)
+  while (chosenMods.length < modCount && valdoDb.mods.length) {
+    const open = valdoDb.mods.filter(m => !m.isVoid && !chosenMods.includes(m) && !m.families.some(f => usedFamilies.has(f)))
+    if (!open.length) break
+    const next = rng.weighted(open, m => m.weight)
+    if (!next) break
+    chosenMods.push(next)
+    next.families.forEach(f => usedFamilies.add(f))
+  }
+  const difficulty = chosenMods.reduce((s, m) => s + m.difficulty, 0)
+  const rewardName = reward?.name ?? outcome?.reward ?? 'Unknown Unique'
+  const valdo: ValdoMeta = {
+    ...(outcome?.areaId ? { areaId: outcome.areaId } : {}),
+    ...(outcome?.areaName ? { areaName: outcome.areaName } : {}),
+    ...(outcome?.areaHash ? { areaHash: outcome.areaHash } : {}),
+    foil: outcome?.foil ?? 1,
+    rewardName,
+    isVoid,
+    difficulty,
+  }
+  item.map = {
+    tier: 17,
+    valdo,
+    ...(reward ? { reward } : {}),
+  }
+  item.mods = chosenMods.map(m => ({
+    id: m.id,
+    name: '',
+    kind: 'prefix' as const,
+    tier: 1,
+    level: 84,
+    values: m.stats.map(s => rng.int(Math.min(s.min, s.max), Math.max(s.min, s.max))),
+    lines: [{ text: m.isVoid ? 'Players who Die in area are sent to the Void' : m.id.replace(/^MapSupporter/, '').replace(/([a-z])([A-Z])/g, '$1 $2') }],
+  }))
   item.stats = computeStats(item)
   return item
 }

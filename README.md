@@ -20,9 +20,9 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.5.1 |
+| **Release** | 0.6.0 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
-| **Optional** | LECE (LocalExile Client Extender `>=1.8.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D) and price menu (F8) |
+| **Optional** | LECE (LocalExile Client Extender `>=1.9.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D), price menu (F8), Live Search toasts/audio, and Merchant/Stash toolbars |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
 | **Data migration** | Automatically copies `data/mods/le-trade-bridge/` to `data/mods/le-trade-plus/` once on first run (non-destructive) |
 | **Internet** | none at runtime: everything runs locally |
@@ -48,6 +48,15 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.6.0
+
+- **Order a Craft & Wanted Buy Orders (real backends)**: replaced the WIP service stubs with SQLite-backed escrowed **Order a Craft** (pick a base, 1–4 target mods, Cost-to-Recreate materials + 15% fee, small default miss chance on harder crafts with optional **Insured** `+25%` → `0%` miss) and **Wanted Buy Orders** (item buy orders with optional 0–3 stat filters and Faustus bulk buy orders with live market sniping and expiry refunds).
+- **Bulk Stash Liquidation ("TFT-style Bulk Sell")**: tab-scoped (`TakeFromTabs`) Faustus liquidation with four payout tiers — **Instant** (`85%`, immediate), **Standard** (`90%`, `2–5 min`), **Patient** (`94%`, `10–25 min`), and **Consignment** (`100%`, `30–45 min`). Raw currency is excluded by default with an explicit opt-in toggle.
+- **Live Search ("Whoop") & Real-Time Alerts**: server-side SSE event stream (`/api/le/events/stream`) with Live Search dock, browser chime, one-click Travel, and **LECE `1.9.0`** in-game HUD toasts + embedded `whoop.ogg` chime (`Ctrl+Shift+T` travels to the latest match; never auto-travels). Also notifies on Craft Orders, Wanted Buy Orders, Liquidations, and Merchant Tab sales.
+- **3.29 Tradeables & Jewel Summaries**: real extracted data for **Valdo Maps** (rewards, foil finishes, void warnings & pricing discount), **Mercenary Warrants** (`Mercenary` mod dependency), and **auto-detected Atlas Idols** (player-owned Idols always parse/price-check/sell; simulated market Idol listings activate automatically when the `idols` mod is detected — no config toggle). Added **Timeless Jewel** and **Cluster Jewel** summaries on both web tooltips and the Ctrl+D overlay card.
+- **One-Click Batch Autoprice & LECE `1.9.0` MCM Integration**: Merchant Tab `Autoprice Unpriced` / `Reprice Tab` toolbar in both web UI and LECE (`Ctrl+Shift+P`), plus `/letrade autoprice [unpriced|all] [pct]`, `Liquidate Tab...` Stash toolbar, Pause → Mods live settings hot-reload, and keybind migration to `Keybinds.Register`.
+- **i18n**: added Simplified Chinese (`zh`) and Russian (`ru`) translations for all new `0.6.0` UI labels.
 
 ## What's new in 0.5.1
 

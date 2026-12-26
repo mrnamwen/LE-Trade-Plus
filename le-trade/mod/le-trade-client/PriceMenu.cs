@@ -19,6 +19,8 @@ public sealed class PriceMenu : IClientMod
     readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(5) };
     IOverlayService? _overlay;
     PriceCheckWindow? _priceCheck;
+    LiveAlertClient? _alerts;
+    MerchantTabBar? _tabBar;
     NativeMarketTypography? _nativeMarketTypography;
     bool _open;
 
@@ -43,32 +45,41 @@ public sealed class PriceMenu : IClientMod
         // install does not have). drawWhenHidden: the renderer runs without LECE's overlay, so F8 is seen at all times.
         ServerAddress.Load(context.ModDirectory);
         ClientLocale.Load(context);
+        ClientSettings.Load(context);
         _overlay = context.Game.Overlay;
         if (ClientLocale.IsChinese)
         {
             OverlayCjkFont.Load(context);
             _nativeMarketTypography = new NativeMarketTypography(context);
         }
-        _overlay.PassthroughHotkeyPressed += OnHotkey;
+        context.TrackDisposable(context.Game.Input.Keybinds.Register(
+            "le-trade-plus.price-menu",
+            ClientLocale.Pick("LE.trade price menu", "LE.trade 价格菜单"),
+            KeyChord.FromKey(F8),
+            ToggleOpen,
+            allowWhenTextInputFocused: false,
+            suppressGameInput: true));
         context.TrackDisposable(_overlay.RegisterRenderer("le-trade-plus.prices", Window, priority: 50, drawWhenHidden: true));
         _priceCheck = new PriceCheckWindow(context);
+        _alerts = new LiveAlertClient(context);
+        _tabBar = new MerchantTabBar(context);
         Autoprice.Load(context);
         _ = Reload();
     }
 
     public void Unload()
     {
+        _tabBar?.Dispose();
+        _alerts?.Dispose();
         _priceCheck?.Dispose();
         _nativeMarketTypography = null;
         OverlayCjkFont.Unload();
-        if (_overlay is not null) _overlay.PassthroughHotkeyPressed -= OnHotkey;
         _http.Dispose();
         _rebuildHttp.Dispose();
     }
 
-    void OnHotkey(ushort vk)
+    void ToggleOpen()
     {
-        if (vk != F8) return;
         _open = !_open;
         if (_open) _ = Reload();
     }
@@ -76,7 +87,6 @@ public sealed class PriceMenu : IClientMod
     void Window(IOverlayDraw ui)
     {
         _nativeMarketTypography?.Poll();
-        ui.SetPassthroughHotkeys([F8]);
         if (!_open) return;
         bool cjkFontPushed = ClientLocale.IsChinese && OverlayCjkFont.Push(ui);
         try
@@ -111,6 +121,9 @@ public sealed class PriceMenu : IClientMod
         ui.BeginTabItem(ClientLocale.Pick("Items", "物品"));
         ItemsTab(ui, s);
         ui.EndTabItem();
+        ui.BeginTabItem(ClientLocale.Pick("Alerts", "提醒"));
+        AlertsTab(ui);
+        ui.EndTabItem();
         ui.EndTabBar();
 
         // The market built again at today's league day with the factors (= /letrade rebuild); a second click confirms,
@@ -143,6 +156,33 @@ public sealed class PriceMenu : IClientMod
 
     // A rebuild of a big market takes longer than the menu's 5 s requests.
     readonly HttpClient _rebuildHttp = new() { Timeout = TimeSpan.FromMinutes(5) };
+
+    void AlertsTab(IOverlayDraw ui)
+    {
+        var alerts = _alerts?.RecentAlerts ?? [];
+        if (ui.Button(ClientLocale.Pick("Clear alerts", "清空提醒"))) _alerts?.ClearAlerts();
+        ui.Separator();
+        if (alerts.Count == 0)
+        {
+            ui.TextDisabled(ClientLocale.Pick("No recent Live Search or order alerts.", "暂无实时搜索或订单提醒。"));
+            return;
+        }
+        ui.BeginChild("alerts", 0f, 340f, OverlayChildFlags.Borders);
+        int idx = 0;
+        foreach (var a in alerts)
+        {
+            ui.PushId("al:" + idx++);
+            ui.TextWrapped($"{a.Title}: {a.Message}");
+            if (a.OfferId is { Length: > 0 } oid)
+            {
+                ui.SameLine();
+                if (ui.Button(ClientLocale.Pick("Travel", "传送"))) _ = _alerts?.TravelToOfferAsync(oid);
+            }
+            ui.Separator();
+            ui.PopId();
+        }
+        ui.EndChild();
+    }
 
     void ClassesTab(IOverlayDraw ui, State s)
     {

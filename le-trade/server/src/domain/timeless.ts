@@ -263,3 +263,57 @@ export function timelessValue(item: { name: string; mods?: { id: string; values:
   const seedFactor = Math.pow(M, Math.min(1, Math.max(0, (t - 1) / 2)))
   return { factor: +(seedFactor * conquerorFactor).toFixed(3), seedFactor: +seedFactor.toFixed(3), conquerorFactor: +conquerorFactor.toFixed(3), conquerorShare: +share.toFixed(3), seedPercentile: +p.toFixed(4), buyers, builds: d.builds, best }
 }
+
+export interface TimelessHighlight { name: string; stat: string; count: number; total: number }
+export interface TimelessSummary {
+  jewel: string
+  seed: number
+  conqueror: string
+  keystone: string
+  seedPercentile: number | null
+  buyers: number
+  builds: number
+  bestSocket?: { id: number; label: string; percentile: number }
+  highlights: TimelessHighlight[]
+}
+
+/** Rich notable/keystone/seed summary for Web UI cards and LECE Ctrl+D overlay. */
+export function timelessSummary(item: { name: string; mods?: { id: string; values: number[] }[] }): TimelessSummary | null {
+  const spec = timelessSpecOf(item)
+  if (!spec) return null
+  const val = timelessValue(item)
+  const ks = keystones.get(`${spec.version}|${spec.conqueror}|${spec.conquerorVersion}`)
+    ?? keystones.get(`${spec.version}|${spec.conqueror}|0`)
+  const bestSockId = val?.best?.socket
+    ?? (D.jewels[spec.jewel.name]?.profiles?.[0]?.socket)
+    ?? Number(Object.keys(T.sockets)[0] ?? 0)
+  const landmark = bestSockId ? (socketLandmarks(bestSockId, 1)[0] ?? `Socket #${bestSockId}`) : undefined
+  const effects = effectsAt(bestSockId, spec)
+  const agg = new Map<string, TimelessHighlight>()
+  for (const e of effects) {
+    if (e.original.type !== 3 && !e.alt.replaces) continue
+    if (e.original.type === 4) continue
+    for (const [statId, amount] of e.alt.stats) {
+      if (!amount) continue
+      const label = e.alt.name || statId.replace(/_/g, ' ')
+      const key = `${label}|${statId}`
+      const cur = agg.get(key)
+      if (cur) { cur.count += 1; cur.total += amount }
+      else agg.set(key, { name: label, stat: statId.replace(/_/g, ' '), count: 1, total: amount })
+    }
+  }
+  const highlights = [...agg.values()]
+    .sort((a, b) => b.count - a.count || Math.abs(b.total) - Math.abs(a.total))
+    .slice(0, 6)
+  return {
+    jewel: spec.jewel.name,
+    seed: spec.seed,
+    conqueror: spec.conquerorName,
+    keystone: ks?.name ?? spec.conquerorName,
+    seedPercentile: val?.seedPercentile ?? null,
+    buyers: val?.buyers ?? 0,
+    builds: val?.builds ?? 0,
+    ...(val?.best && landmark ? { bestSocket: { id: val.best.socket, label: landmark, percentile: val.best.percentile } } : {}),
+    highlights,
+  }
+}

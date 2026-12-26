@@ -15,8 +15,15 @@ import { Market } from './domain/market.ts'
 import { Exchange } from './domain/exchange.ts'
 import { RateSource } from './domain/rates.ts'
 import { BridgeClient, EventFeed, GamePlayers, MerchantFeed, StashFeed, WaypointToolsGiver } from './domain/localexile.ts'
-import { Services } from './domain/services.ts'
+import { Services, rewardOf } from './domain/services.ts'
 import { onBossJobEvent, registerServicesApi } from './api/services.ts'
+import { EventBus } from './domain/event-bus.ts'
+import { registerEventsStreamApi } from './api/events-stream.ts'
+import { CraftOrders } from './domain/craft-orders.ts'
+import { WantedOrders } from './domain/wanted-orders.ts'
+import { LIQUIDATION_TIERS, Liquidations } from './domain/liquidation.ts'
+import { LiveSearchEngine } from './domain/live-search.ts'
+import { registerLiveSearchApi } from './api/live-search.ts'
 import { registerShopApi } from './api/shop.ts'
 import { registerAuth } from './api/auth.ts'
 import { AuthSessions, GameAccounts } from './domain/auth.ts'
@@ -65,8 +72,24 @@ let mod: BridgeClient | null = null
 let players: GamePlayers | null = null
 let accounts: GameAccounts | null = null
 // The Wealth page: net worth of each account (game) or Profile (simulated), recorded every minute.
+const eventBus = new EventBus()
 const wealth = new WealthTracker(db, market, bridge, rates, LEAGUE)
 const services = new Services(db, market, rates)
+const craftOrders = new CraftOrders(db, market, eventBus)
+const wantedOrders = new WantedOrders(db, market, eventBus)
+const liquidations = new Liquidations(db, eventBus)
+const liveSearch = new LiveSearchEngine(db, market, eventBus)
+market.onOfferAdded.push(offer => {
+  liveSearch.onOffer(offer)
+  wantedOrders.onOffer(offer)
+})
+market.onPlayerSale.push(sale => {
+  eventBus.emit('merchant_sale', {
+    itemName: sale.itemName,
+    priceText: sale.priceText,
+    buyer: sale.buyer,
+  }, sale.account)
+})
 // Market chat, and Jonathan Rogers, who writes to a player the first time their worth reaches a Mirror.
 const chat = new Chat(db)
 wealth.onFirstMirror = r => { jonathanOnFirstMirror(chat, r); app.log.info(`wealth: ${r.owner} reached a Mirror, Jonathan Rogers wrote to ${r.character}`) }
@@ -102,6 +125,28 @@ if (process.env.LE_BRIDGE === 'localexile') {
 }
 app.log.info(`market stock: ${market.offers.size} offers (${market.phase.label}) in ${Date.now() - started} ms${market.filling ? `, filling ${market.filling.total} more in the background` : ''}`)
 setInterval(() => market.tick(), selling.tickSeconds * 1000).unref()
+const payingLiquidations = new Set<string>()
+setInterval(() => {
+  const now = Date.now()
+  try { craftOrders.tick(now) } catch (e) { app.log.warn(`craftOrders: ${(e as Error).message}`) }
+  try { wantedOrders.tick(now, 5000) } catch (e) { app.log.warn(`wantedOrders: ${(e as Error).message}`) }
+  if (mod) {
+    for (const row of liquidations.duePending(now)) {
+      if (payingLiquidations.has(row.id)) continue
+      payingLiquidations.add(row.id)
+      const payout = rewardOf(row.netChaos, rates.chaosPer('divine'))
+      const payoutText = payout.map(p => `${p.amount} ${p.currency === 'divine' ? 'div' : 'c'}`).join(' + ') || `${row.netChaos} c`
+      void mod.request('refund', {
+        account: row.account, league: row.league, reward: payout,
+        text: `Bulk liquidation (${LIQUIDATION_TIERS[row.tier].label}, ${Math.round(row.rate * 100)}%)`,
+      }).then(res => {
+        if (res.ok) liquidations.markPaid(row, payoutText, Date.now())
+        else app.log.warn(`liquidation payout ${row.id} deferred: ${res.message}`)
+      }).catch(err => app.log.warn(`liquidation payout ${row.id} failed: ${(err as Error).message}`))
+        .finally(() => payingLiquidations.delete(row.id))
+    }
+  }
+}, 5000).unref()
 setInterval(() => { try { wealth.tick() } catch (e) { app.log.warn(`wealth: ${(e as Error).message}`) } }, 60_000).unref()
 // Ctrl+C / stop: the last seconds of the market are saved too (a killed process loses at most one tick).
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => { try { market.save(); db.close() } finally { process.exit(0) } })
@@ -113,8 +158,10 @@ registerAuth(app, { accounts, sessions: new AuthSessions(db), players })
 registerTradeApi(app, market, exchange)
 registerLeApi(app, market, bridge, rates, exchange, mod, mirrorService)
 registerCharacterWindow(app, market, bridge)
-registerWealthApi(app, wealth)
-registerServicesApi(app, services, wealth, mod)
+registerWealthApi(app, wealth, liquidations, market, rates, mod)
+registerServicesApi(app, services, wealth, mod, craftOrders, wantedOrders, market)
+registerEventsStreamApi(app, eventBus)
+registerLiveSearchApi(app, liveSearch)
 registerShopApi(app, wealth, market, rates, mod)
 // Market chat: global channel and DMs between Profiles.
 registerChatApi(app, chat)

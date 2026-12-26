@@ -13,8 +13,11 @@ import MirrorService from './MirrorService.vue'
 import ServicesPage from './services/ServicesPage.vue'
 import ShopPage from './shop/ShopPage.vue'
 import MarketNews from './MarketNews.vue'
+import LiveSearchDock from './LiveSearchDock.vue'
 import { runSearch } from './run'
 import { applyQuery, clearSearch, data, decodeSearch, loadData, results, search } from './store'
+
+const liveDock = ref<InstanceType<typeof LiveSearchDock> | null>(null)
 
 type Tab = 'search' | 'mirror-service' | 'services' | 'shop' | 'history' | 'settings' | 'about'
 const tab = ref<Tab>('search')
@@ -74,7 +77,7 @@ onMounted(async () => {
     <main class="trade-main">
       <div v-if="loadError" class="load-error">{{ loadError }}</div>
       <template v-if="data.ready">
-        <SearchPanel v-show="tab === 'search'" />
+        <SearchPanel v-show="tab === 'search'" @live-added="liveDock?.refresh()" />
         <MirrorService v-if="tab === 'mirror-service'" />
         <ServicesPage v-else-if="tab === 'services'" :sub="serviceSub" />
         <ShopPage v-else-if="tab === 'shop'" :sub="serviceSub" />
@@ -85,6 +88,7 @@ onMounted(async () => {
     </main>
     <footer class="page-footer">LE.trade · local market for LocalExile</footer>
     <ChatDock />
+    <LiveSearchDock ref="liveDock" />
     <Toasts />
   </div>
 </template>

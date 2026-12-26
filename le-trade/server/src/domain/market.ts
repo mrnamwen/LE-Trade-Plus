@@ -133,6 +133,17 @@ export class Market {
   readonly soldByBuyer = new Map<string, number>()
   /** Called on each simulated sale of a generated Offer (the offline simulation measures with it). */
   onSimulatedSale: ((o: Offer, buyer: string) => void) | null = null
+  /** Subscribers notified when a NEW live offer enters the market (restock, flood, player listing, merchant sync).
+   *  NOT called during initial cold-start bulk fill or DB restore. */
+  readonly onOfferAdded: ((o: Offer) => void)[] = []
+  /** Subscribers notified when a player's Merchant Tab listing sells. */
+  readonly onPlayerSale: ((sale: { account: string; league: string; character: string; itemName: string; priceText: string; priceChaos: number; buyer: string }) => void)[] = []
+
+  private emitOfferAdded(o: Offer): void {
+    for (const fn of this.onOfferAdded) {
+      try { fn(o) } catch { /* listener error must not break market tick */ }
+    }
+  }
 
   /**
    * `seed`: a fixed league seed (LE_SEED); without one the league seed is kept in the database and rolled on New League.
@@ -368,12 +379,14 @@ export class Market {
     }
     this.scheduleSale(o, now)
     this.offers.set(item.id, o)
+    if (!initial) this.emitOfferAdded(o)
     // Bulk (a farmer's unidentified gambles): the same seller lists more copies at the same price.
     for (const x of made.extra ?? []) {
       const b: Offer = { ...o, id: x.item.id, item: x.item, fairValueChaos: x.fair, baseFair: x.base }
       delete b.sellAt
       this.scheduleSale(b, now)
       this.offers.set(x.item.id, b)
+      if (!initial) this.emitOfferAdded(b)
     }
   }
 
@@ -812,6 +825,7 @@ export class Market {
     }
     this.offers.set(offer.id, offer)
     this.db.prepare('INSERT INTO listings (id, offer) VALUES (?, ?)').run(offer.id, JSON.stringify(offer))
+    this.emitOfferAdded(offer)
     return offer
   }
 
@@ -856,6 +870,7 @@ export class Market {
       }
       this.offers.set(id, offer)
       this.db.prepare('INSERT OR REPLACE INTO listings (id, offer) VALUES (?, ?)').run(id, JSON.stringify(offer))
+      this.emitOfferAdded(offer)
     }
     let listed = 0
     for (const o of this.offers.values()) if (o.game && o.game.account === s.account && o.game.league === s.league) listed++
@@ -898,6 +913,10 @@ export class Market {
         const it = o.item
         const sale: Sale = { id: o.id, profile: o.seller!, item: [it.name, it.baseType].filter(Boolean).join(' '), price: o.price, priceChaos: o.priceChaos, at: now }
         this.db.prepare('INSERT OR REPLACE INTO sales (id, profile, sale, at) VALUES (?, ?, ?, ?)').run(`${o.id}:${now}`, sale.profile, JSON.stringify(sale), now)
+        const priceText = `${o.price.amount} ${o.price.currency}`
+        for (const fn of this.onPlayerSale) {
+          try { fn({ account: o.game!.account, league: o.game!.league, character: o.game!.character, itemName: sale.item, priceText, priceChaos: o.priceChaos, buyer }) } catch { /* ignore */ }
+        }
       } else if (r.code === 'gone') this.dropListing(o.id)
       else this.retryLater(o, now)
       return r

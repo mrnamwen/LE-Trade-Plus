@@ -22,6 +22,7 @@
     <Reference Include="breach" HintPath="$(LocalExileDir)Modules/Core/Content/Breach/bin/breach.dll" Private="false" />
     <Reference Include="expedition" HintPath="$(LocalExileDir)Modules/Core/Content/Expedition/bin/expedition.dll" Private="false" />
     <Reference Include="incursion" HintPath="$(LocalExileDir)Modules/Core/Content/Incursion/bin/incursion.dll" Private="false" />
+    <Reference Include="mercenary" HintPath="$(LocalExileDir)Modules/Core/Content/Mercenary/bin/mercenary.dll" Private="false" />
     <Reference Include="sanctum" HintPath="$(LocalExileDir)Modules/Core/Content/Sanctum/bin/sanctum.dll" Private="false" />
     <Reference Include="ultimatum" HintPath="$(LocalExileDir)Modules/Core/Content/Ultimatum/bin/ultimatum.dll" Private="false" />
     <Reference Include="social" HintPath="$(LocalExileDir)Modules/Core/Player/Social/bin/social.dll" Private="false" />
@@ -32,6 +33,7 @@
     <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Breach/Breach.csproj" Private="false" />
     <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Expedition/Expedition.csproj" Private="false" />
     <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Incursion/Incursion.csproj" Private="false" />
+    <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Mercenary/Mercenary.csproj" Private="false" />
     <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Sanctum/Sanctum.csproj" Private="false" />
     <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Ultimatum/Ultimatum.csproj" Private="false" />
     <ProjectReference Include="$(LocalExileDir)Modules/Core/Player/Social/Social.csproj" Private="false" />

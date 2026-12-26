@@ -34,7 +34,12 @@ internal static class ClientLocale
         }
 
         string mode = ServerAddress.ReadLanguage().Trim().ToLowerInvariant();
-        _isChinese = mode switch
+        ApplyMode(mode, activeLanguage);
+    }
+
+    public static void ApplyMode(string mode, string activeLanguage = "English")
+    {
+        _isChinese = mode.Trim().ToLowerInvariant() switch
         {
             "zh" or "zh-cn" or "cn" or "chinese" => true,
             "en" or "english" => false,

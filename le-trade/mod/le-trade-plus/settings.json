@@ -29,6 +29,71 @@
       "description": "Language for in-game LE.trade messages, Trade Market data labels, and the LECE price check / price menu overlay. Auto follows the game client's active language.",
       "applies": "now"
     },
+    "liveSearchToasts": {
+      "type": "bool",
+      "default": true,
+      "label": "Live Search in-game toasts",
+      "description": "Show a HUD toast notification in game when a Live Search watcher matches a new listing.",
+      "applies": "now"
+    },
+    "liveSearchSound": {
+      "type": "bool",
+      "default": true,
+      "label": "Live Search alert sound",
+      "description": "Play the whoop chime when a Live Search matches in game.",
+      "when": {
+        "liveSearchToasts": true
+      },
+      "applies": "now"
+    },
+    "liveSearchVolume": {
+      "type": "number",
+      "default": 0.7,
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "label": "Alert sound volume",
+      "description": "Linear volume (0.0 to 1.0) for the Live Search whoop chime.",
+      "when": {
+        "liveSearchSound": true
+      },
+      "applies": "now"
+    },
+    "orderAndSaleToasts": {
+      "type": "bool",
+      "default": true,
+      "label": "Order & sale toasts",
+      "description": "Show HUD toasts when Craft Orders finish, Wanted Buy Orders fill, Bulk Liquidations pay out, or Merchant Tab items sell.",
+      "applies": "now"
+    },
+    "toastDurationSeconds": {
+      "type": "integer",
+      "default": 6,
+      "min": 3,
+      "max": 15,
+      "unit": "s",
+      "label": "Toast duration (seconds)",
+      "description": "How long in-game alert toasts remain visible.",
+      "applies": "now"
+    },
+    "showTimelessSummary": {
+      "type": "bool",
+      "default": true,
+      "label": "Show Timeless & Cluster summaries",
+      "description": "Display conquered keystone/notable highlights for Timeless Jewels and passive/notable summaries for Cluster Jewels on the Ctrl+D price check card.",
+      "applies": "now"
+    },
+    "autopriceDiscountPct": {
+      "type": "integer",
+      "default": 100,
+      "min": 50,
+      "max": 150,
+      "step": 5,
+      "unit": "%",
+      "label": "Batch autoprice % of Fair Value",
+      "description": "Percentage applied when clicking Autoprice Unpriced / Reprice Tab on a Merchant Tab (e.g. 90% prices slightly below Fair Value for faster sales).",
+      "applies": "now"
+    },
     "port": {
       "type": "integer",
       "default": 3100,
