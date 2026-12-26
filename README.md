@@ -20,7 +20,7 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.5.0 |
+| **Release** | 0.5.1 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
 | **Optional** | LECE (LocalExile Client Extender `>=1.8.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D) and price menu (F8) |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
@@ -48,6 +48,10 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.5.1
+
+- **Demigod & duplicate-name base selling / Autoprice / Price Check**: fixed `fromGameItem`, `clipboard-parser.ts` (`findBase`), and `toGiveSpec` so all 9 Demigod uniques (including the 7 unique-only `/Demigod/` bases missing from `bases.json`) and all 36 duplicate-name base IDs (`Ring13`/`Ring14` Two-Stone Rings, `BootsAtlas2`/`3` Two-Toned Boots, `QuiverNew*` Arrow Quivers, Shadowed Rings, Talismans, Tinctures — including 18 uniques like `Call of the Brotherhood`, `Berek's Grip`/`Pass`, `Hyrri's Bite`/`Demise`, `Rigwald's Crest`/`Quills`, `Precursor's Emblem`) can be listed, autopriced, valued in Wealth, and price-checked with Ctrl+D.
 
 ## What's new in 0.5.0 (over upstream 0.4.11)
 

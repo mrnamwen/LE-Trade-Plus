@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { ascendancyNotables, catalogUniques } from '../src/domain/catalog.ts'
 import { fromGameItem } from '../src/domain/game-item.ts'
+import { findBase, parseItemText } from '../src/domain/clipboard-parser.ts'
 import { rollUnique } from '../src/domain/generator.ts'
+import { toGiveSpec } from '../src/domain/item-spec.ts'
 import { itemJson } from '../src/api/item-json.ts'
 import { autoPriceNotes } from '../src/api/le.ts'
 import { miscEntry, miscItem, miscPrice } from '../src/domain/misc.ts'
@@ -119,4 +121,54 @@ test('Expedition Logbook Day-1 and low-ilvl pricing and SanctumSpecialRelic2/3 l
 
   assert.ok(miscEntry('Metadata/Items/Relics/SanctumSpecialRelic2'), 'SanctumSpecialRelic2 missing from misc.json')
   assert.ok(miscEntry('Metadata/Items/Relics/SanctumSpecialRelic3'), 'SanctumSpecialRelic3 missing from misc.json')
+})
+
+test('all 9 Demigod uniques work in fromGameItem, toGiveSpec, autoPriceNotes, and clipboard findBase', () => {
+  const demigods = catalogUniques.filter(u => u.name.startsWith("Demigod's "))
+  assert.equal(demigods.length, 9, `expected 9 Demigod uniques, got ${demigods.length}`)
+  const phase = phaseTable.phases.find(p => p.id === 'week1') ?? phaseTable.phases[0]
+  for (const u of demigods) {
+    const rolled = rollUnique(new Rng(7), u, phase)
+    const g = {
+      base: u.baseId, baseName: u.base, name: u.name, rarity: 'unique' as const,
+      ilvl: 84, quality: 0, identified: true, corrupted: false, mirrored: false, split: false,
+      synthesised: false, fractured: 0, stack: 1, influences: [], sockets: [],
+      mods: [
+        ...(rolled.implicits ?? []).map(m => ({ id: m.id, section: 'implicit' as const, values: m.values })),
+        ...(rolled.mods ?? []).map(m => ({ id: m.id, section: 'explicit' as const, values: m.values })),
+      ],
+    }
+    const item = fromGameItem(g, `demi-${u.name}`)
+    assert.equal(item.name, u.name)
+    assert.equal(item.baseType, u.base)
+    assert.equal(item.category, u.category)
+    assert.equal(toGiveSpec(item).base, u.baseId)
+    const notes = autoPriceNotes(
+      { fairValue: it => fairValueChaos(it, phase), toChaos: p => (p.currency === 'divine' ? 200 : p.currency === 'mirror' ? 100000 : 1) },
+      [{ itemId: 1, item: g }],
+    )
+    assert.ok(notes['1'], `expected autoprice note for ${u.name}`)
+    const clip = parseItemText(`Rarity: Unique\n${u.name}\n${u.base}\n--------\nItem Level: 84`)
+    const found = findBase(clip)
+    assert.equal(found?.id, u.baseId, `findBase failed for ${u.name} (${u.base})`)
+  }
+})
+
+test('duplicate-name bases and uniques resolve in fromGameItem', () => {
+  const cases = [
+    { base: 'Metadata/Items/Rings/Ring13', baseName: 'Two-Stone Ring', name: 'Call of the Brotherhood', rarity: 'unique' as const },
+    { base: 'Metadata/Items/Rings/Ring14', baseName: 'Two-Stone Ring', name: "Berek's Pass", rarity: 'unique' as const },
+    { base: 'Metadata/Items/Quivers/QuiverNew3', baseName: 'Sharktooth Arrow Quiver', name: "Hyrri's Bite", rarity: 'unique' as const },
+    { base: 'Metadata/Items/Rings/Ring13', baseName: 'Two-Stone Ring', name: 'Doom Loop', rarity: 'rare' as const },
+    { base: 'Metadata/Items/Armours/Boots/BootsAtlas2', baseName: 'Two-Toned Boots', name: 'Gale Tread', rarity: 'rare' as const },
+  ]
+  for (const c of cases) {
+    const item = fromGameItem({
+      base: c.base, baseName: c.baseName, name: c.name, rarity: c.rarity,
+      ilvl: 84, quality: 0, identified: true, corrupted: false, mirrored: false, split: false,
+      synthesised: false, fractured: 0, stack: 1, influences: [], sockets: [], mods: [],
+    }, `dup-${c.name}`)
+    assert.equal(item.baseType, c.baseName)
+    assert.equal(item.rarity, c.rarity)
+  }
 })

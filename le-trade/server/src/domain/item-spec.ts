@@ -84,7 +84,9 @@ export function toGiveSpec(item: Item): GiveSpec {
     return { base, rarity, itemLevel: Math.max(1, Math.min(100, item.ilvl)), quality: 0, identified: true, mods: [], uniqueMap: item.name, ...(item.corrupted ? { states: ['corrupted'] } : {}) }
   }
   const plainName = item.name.replace(/^Foulborn /, '')
-  const base = rarity === 'unique' ? uniqueBase.get(plainName) ?? baseByName.get(item.baseType)?.id : baseByName.get(item.baseType)?.id
+  const base = rarity === 'unique'
+    ? catalogUniques.find(u => u.name === plainName && u.base === item.baseType)?.baseId ?? uniqueBase.get(plainName) ?? baseByName.get(item.baseType)?.id
+    : baseByName.get(item.baseType)?.id
   if (!base) throw new SpecError(`unknown base "${item.baseType}"`)
 
   // Fractured mods must be the first explicits: /item_give fractures the first n.

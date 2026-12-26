@@ -18,7 +18,8 @@ const phase = phaseTable.phases.find(p => p.id === phaseTable.default) ?? phaseT
 
 /** What the mod would write for an LE.trade item (the game's view: base id, mods by id and section, states). */
 function asGame(item: Item): GameItem {
-  const u = item.rarity === 'unique' ? uniqueByName.get(item.name.replace(/^Foulborn /, '')) : undefined
+  const plainName = item.name.replace(/^Foulborn /, '')
+  const u = item.rarity === 'unique' ? catalogUniques.find(x => x.name === plainName && x.base === item.baseType) ?? uniqueByName.get(plainName) : undefined
   const base = u ? { id: u.baseId } : baseByName.get(item.baseType)!
   const explicits = (item.mods ?? []).slice().sort((a, b) => Number(!!b.fractured) - Number(!!a.fractured))
   return {
@@ -56,7 +57,7 @@ test('uniques read back by name, with their category and stats', () => {
   const bad: string[] = []
   let checked = 0
   for (const u of catalogUniques) {
-    if (uniqueByName.get(u.name) !== u || !baseById.has(u.baseId)) continue
+    if (uniqueByName.get(u.name) !== u) continue
     for (const foulborn of [false, true]) {
       const item = rollUnique(rng, u, phase, foulborn)
       if (item.identified === false) continue

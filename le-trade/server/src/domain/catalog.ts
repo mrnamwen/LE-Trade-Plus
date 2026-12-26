@@ -83,6 +83,39 @@ export const rareWords = load<{ list: number; key: number; text: string; spawn?:
 export const veiledMods =load<{ id: string; name: string; generation: number; trade: string | null }[]>('veiled.json')
 export const uniqueByName = new Map(catalogUniques.map(u => [u.name, u]))
 
+const UNIQUE_BASE_CLASS: Record<string, string> = {
+  'armour.helmet': 'Helmet',
+  'armour.chest': 'Body Armour',
+  'armour.gloves': 'Gloves',
+  'armour.boots': 'Boots',
+  'armour.shield': 'Shield',
+  'armour.quiver': 'Quiver',
+  'accessory.belt': 'Belt',
+  'accessory.ring': 'Ring',
+  'accessory.amulet': 'Amulet',
+}
+
+/** Synthesizes a CatalogBase for unique-only bases excluded from bases.json (e.g. /Demigod/ bases). */
+export function uniqueOnlyBase(u: CatalogUnique): CatalogBase {
+  return {
+    id: u.baseId,
+    name: u.base,
+    class: UNIQUE_BASE_CLASS[u.category] ?? 'Equipment',
+    category: u.category,
+    w: u.w,
+    h: u.h,
+    dropLevel: u.dropLevel,
+    req: { str: 0, dex: 0, int: 0 },
+    sockets: 0,
+    quality: u.category.startsWith('armour.') || u.category.startsWith('weapon.') || u.category === 'flask',
+    implicits: u.implicits.map(r => r.mod),
+    icon: u.icon,
+    tags: [],
+    pool: '',
+    rare: false,
+  }
+}
+
 /** Ascendancy notables by passive hash (Forbidden Flame / Flesh: unique_jewel_grants_notable_hash_part_1). */
 export const ascendancyNotables = load<{ name: string; hash: number; ascendancy: string }[]>('forbidden.json')
 /** Blight anoints (items/anoints.json, import-items.ts): the notable a recipe of three oils allocates on an amulet. */

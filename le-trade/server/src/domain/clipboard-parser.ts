@@ -2,7 +2,7 @@
 // LE.trade knows: the base and every mod by its catalog id with its rolled values (a GameItem, so game-item.ts builds the
 // same Item a generated or Merchant Tab item is), or a gem / currency / map. Lines nothing matches are reported, not
 // guessed. Our own code: the layout is the game's tooltip text, the data our 3.29 catalog.
-import { affixRules, baseByName, catalogBases, catalogMods, effectOf, pools, renderMod, uniqueByName, withEffect, type CatalogBase, type CatalogMod } from './catalog.ts'
+import { affixRules, baseByName, catalogBases, catalogMods, catalogUniques, effectOf, pools, renderMod, uniqueByName, uniqueOnlyBase, withEffect, type CatalogBase, type CatalogMod } from './catalog.ts'
 import type { GameItem, GameMod } from './game-item.ts'
 
 export type Section = 'implicit' | 'explicit' | 'enchant'
@@ -133,6 +133,11 @@ export function findBase(p: ParsedText): CatalogBase | undefined {
   const type = p.typeLine.replace(/^(Superior|Synthesised) /, '').replace(/^Synthesised /, '')
   const exact = baseByName.get(type)
   if (exact) return exact
+  if (p.rarity === 'Unique') {
+    const uName = (p.name ?? '').replace(/^Foulborn /, '')
+    const u = catalogUniques.find(x => x.name === uName && x.base === type) ?? catalogUniques.find(x => x.base === type)
+    if (u) return uniqueOnlyBase(u)
+  }
   if (p.rarity === 'Magic' || p.rarity === 'Normal') return basesByLength.find(b => type.includes(b.name))
   return undefined
 }

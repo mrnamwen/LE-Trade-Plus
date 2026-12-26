@@ -2,7 +2,7 @@
 // becomes an LE.trade Item: the same lines, trade ids, properties and stats a generated item has, so search and Fair Value
 // work on it. The inverse of item-spec.ts (toGiveSpec).
 import { asSection, sectionLines, slotOf } from './generator.ts'
-import { affixRules, baseTier, catalogBases, catalogUniques, effectOf, withEffect, catalogMods, computeProps, computeStats, pools, renderMod, uniqueByName, veiledMods, type CatalogMod } from './catalog.ts'
+import { affixRules, baseByName, baseTier, catalogBases, catalogUniques, effectOf, withEffect, catalogMods, computeProps, computeStats, pools, renderMod, uniqueByName, uniqueOnlyBase, veiledMods, type CatalogMod } from './catalog.ts'
 import { gemByName, gemItem } from './gems.ts'
 import { miscEntry, miscItem } from './misc.ts'
 import type { Item, ItemMod } from './types.ts'
@@ -41,15 +41,20 @@ export function fromGameItem(g: GameItem, id: string): Item {
   // Corpses, embers, fragments, logbooks ... (misc.ts): priced by base (a unique relic by its name), contents not read.
   const misc = g.base ? miscEntry(g.base, g.rarity === 'unique' ? g.name : undefined) : undefined
   if (misc) return miscItem(misc, id, g.ilvl || misc.ilvl)
-  const base = g.base ? baseById.get(g.base) : undefined
+  const uName = (g.name ?? '').replace(/^Foulborn /, '')
+  const matchedUnique = g.rarity === 'unique'
+    ? (g.base ? catalogUniques.find(u => u.name === uName && u.baseId === g.base) : undefined)
+      ?? (g.baseName ? catalogUniques.find(u => u.name === uName && u.base === g.baseName) : undefined)
+      ?? uniqueByName.get(uName)
+    : undefined
+  const base = (g.base ? baseById.get(g.base) : undefined)
+    ?? (g.baseName ? baseByName.get(g.baseName) : undefined)
+    ?? (matchedUnique ? uniqueOnlyBase(matchedUnique) : undefined)
   if (!base) throw new GameItemError(`${g.name ?? g.baseName ?? g.base ?? 'item'}: LE.trade does not trade ${g.baseName ?? g.base ?? 'this'}`)
   // Maps: tier from the base ("Map (Tier 7)"); the blight implicit makes it a Blighted / Blight-ravaged map (maps.ts).
   const blight = g.mods.some(m => m.id === 'UberInfectedMap__') ? 'ravaged' as const : g.mods.some(m => m.id === 'InfectedMap') ? 'blighted' as const : undefined
   if (blight) g = { ...g, mods: g.mods.filter(m => m.id !== 'InfectedMap' && m.id !== 'UberInfectedMap__') }
-  const uName = (g.name ?? '').replace(/^Foulborn /, '')
-  const unique = g.rarity === 'unique'
-    ? catalogUniques.find(u => u.name === uName && u.base === base.name) ?? uniqueByName.get(uName)
-    : undefined
+  const unique = matchedUnique
   const crafted = new Set((base.crafted ? pools[base.crafted] ?? [] : []).map(e => e.mod))
   // Experimental bases: the game stores raw rolls; the tooltip (and trade) shows them with the base's mod effect.
   const rules = affixRules(base.implicits)

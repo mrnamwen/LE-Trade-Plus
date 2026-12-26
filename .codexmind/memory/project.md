@@ -6,12 +6,12 @@
 - **Mod Identity**:
   - ID: `le-trade-plus`
   - Display Name: `LE.trade Plus`
-  - Version: `0.5.0`
-  - Tag: `le-trade-plus-v0.5.0`
-  - ZIP: `le-trade-plus-0.5.0.zip` (both `le-trade-plus.dll` and `le-trade-plus.Client.dll` at ZIP root)
+  - Version: `0.5.1`
+  - Tag: `le-trade-plus-v0.5.1`
+  - ZIP: `le-trade-plus-0.5.1.zip` (both `le-trade-plus.dll` and `le-trade-plus.Client.dll` at ZIP root)
   - Target LocalExile: `0.10.0-beta`
   - LECE SDK: `>=1.8.0 <2.0.0` (built & verified against published `LocalExile.Client.Sdk.1.9.0.nupkg`, SHA-256 `ead68d6af8c4202f13c9d33bd47f4fcc510fea2774c8118543d386f404a27cf3`)
-  - Release archive: `le-trade-plus-0.5.0.zip` (12,888,223 bytes, 114 entries, SHA-256 `b6a21d352df8cb734b13fb4cb6b08cff4ab181b12c319d8461ae705127e0345b`)
+  - Release archive: `le-trade-plus-0.5.1.zip` (12,888,717 bytes, 114 entries, SHA-256 `c070a24e1fda7a125ac4d1e792ec54d8fed9a0ad37e472f26531c1f47bd56749`)
   - Incompatible with: `le-trade-bridge`
   - Data directory: `data/mods/le-trade-plus/` (one-time non-destructive copy from `data/mods/le-trade-bridge/` if no `le-trade.db` yet)
 - **Verification**:
