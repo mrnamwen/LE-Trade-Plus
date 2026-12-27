@@ -182,7 +182,12 @@ internal sealed class MerchantTabBar : IDisposable
             }
             using var body = new StringContent(Encoding.UTF8.GetString(ms.ToArray()), Encoding.UTF8);
             body.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-            using var res = await _http.PostAsync($"{ServerAddress.Url}/api/le/profiles/{Uri.EscapeDataString(profile)}/merchant/autoprice", body).ConfigureAwait(false);
+            // The toolbar has its own HTTP client. Use the same in-game sign-in as the web UI
+            // before posting to the profile route, including after a character switch.
+            string server = ServerAddress.Url;
+            using var identity = await _http.GetAsync($"{server}/api/le/whoami").ConfigureAwait(false);
+            identity.EnsureSuccessStatusCode();
+            using var res = await _http.PostAsync($"{server}/api/le/profiles/{Uri.EscapeDataString(profile)}/merchant/autoprice", body).ConfigureAwait(false);
             string text = await res.Content.ReadAsStringAsync().ConfigureAwait(false);
             using var doc = JsonDocument.Parse(text);
             string msg = doc.RootElement.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() ?? "" : doc.RootElement.TryGetProperty("error", out var e) ? e.GetString() ?? "" : $"HTTP {(int)res.StatusCode}";

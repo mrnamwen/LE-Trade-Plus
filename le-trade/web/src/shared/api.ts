@@ -43,6 +43,18 @@ export interface ApiItem {
   synthesised?: boolean
   mutated?: boolean
   influences?: Record<string, boolean>
+  timeless?: {
+    jewel: string
+    seed: number
+    conqueror: string
+    keystone: string
+    seedPercentile: number | null
+    buyers: number
+    builds: number
+    bestSocket?: { id: number; label: string; percentile: number }
+    highlights: { name: string; stat: string; count: number; total: number }[]
+  }
+  cluster?: { size: 'Large' | 'Medium' | 'Small'; passives: number; notables: string[]; ilvlTier: string }
   secDescrText?: string
   descrText?: string
   support?: boolean

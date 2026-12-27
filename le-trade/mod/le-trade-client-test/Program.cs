@@ -42,6 +42,7 @@ ClientLocale.SetForTests(false);
 
 // The window: Ctrl+D, the game's copy, the card, Esc.
 HttpListener? canned = null;
+var batchPrice = new TaskCompletionSource<bool>();
 if (Environment.GetEnvironmentVariable("LE_TRADE_URL") is null)
 {
     canned = new HttpListener();
@@ -53,7 +54,20 @@ if (Environment.GetEnvironmentVariable("LE_TRADE_URL") is null)
         while (true)
         {
             var http = await canned.GetContextAsync();
-            byte[] body = Encoding.UTF8.GetBytes(Answer);
+            string answer = Answer;
+            if (http.Request.Url?.AbsolutePath == "/api/le/whoami")
+            {
+                http.Response.SetCookie(new Cookie("test_toolbar", "signed-in", "/"));
+                answer = "{}";
+            }
+            if (http.Request.Url?.AbsolutePath == "/api/le/profiles/TestExile/merchant/autoprice")
+            {
+                using var payload = await JsonDocument.ParseAsync(http.Request.InputStream);
+                batchPrice.TrySetResult(http.Request.Cookies["test_toolbar"]?.Value == "signed-in"
+                    && payload.RootElement.GetProperty("mode").GetString() == "unpriced");
+                answer = """{"message":"Priced"}""";
+            }
+            byte[] body = Encoding.UTF8.GetBytes(answer);
             http.Response.OutputStream.Write(body);
             http.Response.Close();
         }
@@ -98,7 +112,14 @@ Assert(!Shows("模组") && !Shows("分钟"), "no mistranslated mod/min headers (
 game.SimulateKeyEvent(0x1B, KeyModifiers.None, true);
 host.TickFrame();
 ClientLocale.SetForTests(false);
-canned?.Stop();
+if (canned is not null)
+{
+    game.SetSimulatedPlayerIdentity(0, new PlayerIdentityInfo(1, "TestExile", 0, "Scion", 0, "", 80, 0, false, 0));
+    game.SimulateKeyEvent('P', KeyModifiers.Control | KeyModifiers.Shift, true);
+    host.TickFrame();
+    Assert(batchPrice.Task.Wait(TimeSpan.FromSeconds(10)) && batchPrice.Task.Result, "Ctrl+Shift+P signs in before batch Autoprice");
+    canned.Stop();
+}
 
 // Timeless & Cluster jewel summary parsing (EN + ZH).
 const string JewelAnswer = """
@@ -146,6 +167,10 @@ Console.WriteLine("all passed");
 sealed class TestMod(Action<bool> sendCopy) : IClientMod
 {
     PriceCheckWindow? _window;
-    public void Load(IClientContext context) => _window = new PriceCheckWindow(context, sendCopy);
+    public void Load(IClientContext context)
+    {
+        _window = new PriceCheckWindow(context, sendCopy);
+        context.TrackDisposable(new MerchantTabBar(context));
+    }
     public void Unload() => _window?.Dispose();
 }

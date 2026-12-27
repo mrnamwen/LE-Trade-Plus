@@ -1,6 +1,7 @@
 // P5 step 2: purchases through the waypoint-tools file protocol, against a fake mod in a temp folder.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -97,8 +98,11 @@ test('the same offer cannot be bought twice while it is being delivered', async 
 test('game not running: refused before any request is written', async () => {
   const mod = fakeMod(() => ({ ok: true, message: 'ok' }))
   mod.stop()
-  writeFileSync(join(mod.root, 'data', 'waypoint-tools', 'loaded.json'), JSON.stringify({ protocol: 1, pid: 999999, actions: ['item_give'] }))
   const { m, offer } = market(mod.root)
+  // Use a process that has exited. A guessed PID can belong to a live process.
+  const exited = spawnSync(process.execPath, ['--version'])
+  assert.equal(exited.status, 0)
+  writeFileSync(join(mod.root, 'data', 'waypoint-tools', 'loaded.json'), JSON.stringify({ protocol: 1, pid: exited.pid, actions: ['item_give'] }))
   await assert.rejects(m.purchaseAsync('Hero', offer.id), /LocalExile is not running/)
 })
 

@@ -71,9 +71,13 @@ sealed partial class LeTradeServer
 
     public int Port => _choices.Port;
 
-    /// <summary>The address a player on this machine opens.</summary>
     string EffectiveTuning => $"{_choices.Tuning}/idols={(_idolsPresent ? 1 : 0)}";
 
+    // Both launch paths must compare the same tuning string we persist. Language changes are applied live.
+    bool Matches(ServerState running, string hash) =>
+        running.Hash == hash && running.Port == _choices.Port && running.Lan == _choices.Lan && running.Tuning == EffectiveTuning;
+
+    /// <summary>The address a player on this machine opens.</summary>
     public string LocalUrl => $"http://localhost:{_choices.Port}/";
 
     /// <summary>Starts the server, or keeps the one already running for this bundle and these settings. Only the Gateway
@@ -93,7 +97,7 @@ sealed partial class LeTradeServer
         string hash = Hash(_bundle);
         if (Recorded() is { } running)
         {
-            if (running.Hash == hash && running.Port == _choices.Port && running.Lan == _choices.Lan && running.Tuning == EffectiveTuning && Alive(running.Pid, running.Started))
+            if (Matches(running, hash) && Alive(running.Pid, running.Started))
             {
                 Job.Assign(running.Pid, _mod);
                 _mod.Log($"LE.trade server already running (pid {running.Pid}) at {LocalUrl}");

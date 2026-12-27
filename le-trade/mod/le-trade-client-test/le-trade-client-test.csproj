@@ -14,6 +14,7 @@
     <Compile Include="../le-trade-client/ClientLocale.cs" />
     <Compile Include="../le-trade-client/ClientSettings.cs" />
     <Compile Include="../le-trade-client/LiveAlertClient.cs" />
+    <Compile Include="../le-trade-client/MerchantTabBar.cs" />
     <Compile Include="../le-trade-client/ServerAddress.cs" />
     <Compile Include="../le-trade-client/PriceCheckCard.cs" />
     <Compile Include="../le-trade-client/PriceCheckWindow.cs" />

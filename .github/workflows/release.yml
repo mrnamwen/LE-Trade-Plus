@@ -34,9 +34,11 @@ jobs:
             Modules/Core/Content/Breach
             Modules/Core/Content/Expedition
             Modules/Core/Content/Incursion
+            Modules/Core/Content/Mercenary
             Modules/Core/Content/Sanctum
             Modules/Core/Content/Ultimatum
             Modules/Core/Player/Social
+            Modules/Core/World/Shrines
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +83,10 @@ jobs:
           else
             python mod/package.py --server LocalExile --archives Archives --client-sdk-feed client-sdk
           fi
+      - name: Test supervised market startup and Autoprice
+        run: |
+          unzip -q mod/release/*.zip -d "$RUNNER_TEMP/market"
+          dotnet run --project mod/le-trade/mod/le-trade-server-test -- "$RUNNER_TEMP/market"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package

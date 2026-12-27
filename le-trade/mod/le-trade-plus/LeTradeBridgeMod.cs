@@ -232,6 +232,13 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
                 $"LE.trade Plus：服务器未运行；请查看 {BridgePaths.Root}/server.log。"));
             return;
         }
+        if (!_server.IsReady)
+        {
+            await me.Tell(BridgeLocale.Pick(zh,
+                $"LE.trade Plus: the market is not ready yet. Try /letrade again shortly. If this continues, check {BridgePaths.Root}/server.log.",
+                $"LE.trade Plus：市场尚未就绪。请稍后重试 /letrade。如问题持续，请查看 {BridgePaths.Root}/server.log。"));
+            return;
+        }
         // "/letrade autoprice [unpriced|all] [pct]" — batch autoprice all Merchant Tabs.
         if (args.Length > 0 && args[0].Equals("autoprice", StringComparison.OrdinalIgnoreCase))
         {

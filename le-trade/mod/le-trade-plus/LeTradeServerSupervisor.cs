@@ -22,7 +22,7 @@ sealed partial class LeTradeServer
     DateTime _lastWaitingLogUtc = DateTime.MinValue;
     DateTime _nextLaunchUtc = DateTime.MinValue;
     DateTime _unhealthySinceUtc = DateTime.MinValue;
-    bool _wasHealthy;
+    volatile bool _wasHealthy;
     bool _runReachedReady;
     int _launchFailures;
     int _consecutiveProbeFailures;
@@ -56,8 +56,7 @@ sealed partial class LeTradeServer
 
             string hash = Hash(_bundle);
             ServerState? running = Recorded();
-            if (running is not null
-                && (running.Hash != hash || running.Port != _choices.Port || running.Lan != _choices.Lan || running.Tuning != _choices.Tuning))
+            if (running is not null && !Matches(running, hash))
             {
                 StopRecorded("a new build or new settings");
                 running = null;
@@ -83,13 +82,13 @@ sealed partial class LeTradeServer
 
             if (Probe())
             {
+                _consecutiveProbeFailures = 0;
                 if (!_wasHealthy)
                 {
                     _wasHealthy = true;
                     _runReachedReady = true;
                     _launchFailures = 0;
                     _unhealthySinceUtc = DateTime.MinValue;
-                    _consecutiveProbeFailures = 0;
                     _mod.Log($"LE.trade server ready (pid {running.Pid}) at {LocalUrl}; HTTP market data is being served");
                 }
                 return;

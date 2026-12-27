@@ -20,7 +20,7 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.6.0 |
+| **Release** | 0.6.1 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
 | **Optional** | LECE (LocalExile Client Extender `>=1.9.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D), price menu (F8), Live Search toasts/audio, and Merchant/Stash toolbars |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
@@ -48,6 +48,12 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.6.1
+
+- Fixed a 0.6.0 restart loop that could leave both the browser and in-game markets unreachable. `/letrade` now tells you when the market is still starting.
+- Merchant Tab Autoprice now recognises the hidden Infused Engineer's Orb code and label. The LECE toolbar signs in with the active character before requesting batch prices.
+- If the Autoprice menu entry is missing after an update, restart the game once more or use `/letrade autoprice unpriced` to price unpriced items across your visible Merchant Tabs.
 
 ## What's new in 0.6.0
 

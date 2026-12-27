@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <OutputPath>bin/</OutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Remove="@(Reference)" />
+    <ProjectReference Remove="@(ProjectReference)" />
+    <None Remove="mod.json" />
+    <Compile Include="../le-trade-plus/BridgePaths.cs" />
+    <Compile Include="../le-trade-plus/PriceNotes.cs" />
+    <Compile Include="../le-trade-plus/LeTradeServer*.cs" />
+  </ItemGroup>
+</Project>
