@@ -118,6 +118,13 @@ const PACE_LABEL: Record<WantedQuote['pace'], string> = {
   slow: 'Slow snipe',
   rare: 'Very unlikely',
 }
+const ORDER_STATUS_LABEL: Record<WantedOrderRow['status'], string> = {
+  open: 'Open for offers',
+  ready: 'Ready to claim',
+  expired: 'Expired — claim refund',
+  cancelled: 'Cancelled — claim refund',
+  claimed: 'Claimed',
+}
 </script>
 
 <template>
@@ -278,7 +285,7 @@ const PACE_LABEL: Record<WantedQuote['pace'], string> = {
             <td>{{ o.qtyFilled }} / {{ o.qtyWanted }}</td>
             <td><Price :amount="o.budgetChaos" /><div v-if="o.spentChaos > 0" class="sv-muted">spent {{ o.spentChaos }}c</div></td>
             <td :class="o.status === 'ready' || o.status === 'claimed' ? 'sv-good' : o.status === 'expired' ? 'sv-warn' : ''">
-              {{ o.status }}
+              {{ ORDER_STATUS_LABEL[o.status] }}
               <div v-if="o.note" class="sv-muted">{{ o.note }}</div>
             </td>
             <td class="sv-muted">{{ o.status === 'open' ? `${minutesLeft(o.expiresAt)} min` : '—' }}</td>
