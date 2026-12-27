@@ -316,7 +316,7 @@
       "type": "bool",
       "default": true,
       "label": "Faustus trades at LE.trade's economy",
-      "description": "Faustus's Currency Exchange trades every currency item at Path of Exile 3.29 (Allflame) prices for the market's league day, each item a little different per league (within 10%), rare ones only from the day they really appeared. Turn the liveeconomy mod off with it. Off: the exchange keeps its own rates (liveeconomy's or LocalExile's).",
+      "description": "Faustus uses Path of Exile 3.29 (Allflame) prices for the market's league day, with up to 10% variation per league. All items are listed from launch with extra hourly stock. Above 65,000 to 1, use Divines for expensive items or Chaos for cheap ones. Turn off liveeconomy when using this option. When disabled, Faustus uses liveeconomy's or LocalExile's rates.",
       "when": {
         "autostart": true
       }

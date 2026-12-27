@@ -20,7 +20,7 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.6.1 |
+| **Release** | 0.6.2 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
 | **Optional** | LECE (LocalExile Client Extender `>=1.9.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D), price menu (F8), Live Search toasts/audio, and Merchant/Stash toolbars |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
@@ -48,6 +48,12 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.6.2
+
+- Faustus now reserves more stock for every exchange category. Buying or selling Divines could previously leave unrelated items such as Breach Scarab of Resonant Cascade showing **No Stock**. Historical prices are unchanged.
+- Fixed a rounding error that could block valid orders, including buying Divines at a base price of 357.5 Chaos.
+- LocalExile limits direct ratios to 65,000 to 1. For very expensive items, exchange Chaos for Divines first. For very cheap items, exchange Divines for Chaos first. Reverse the steps when selling. Each trade has its own spread and gold fee.
 
 ## What's new in 0.6.1
 

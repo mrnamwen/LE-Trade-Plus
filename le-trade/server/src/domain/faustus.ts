@@ -10,7 +10,7 @@
 //  - Launch premium: on day 0 every price is LAUNCH_PREMIUM times its poe.ninja price, falling to the poe.ninja run by
 //    day LAUNCH_DAYS ((1 - day/LAUNCH_DAYS)^2: x3 at the start, ~x1.9 on day 1, ~x1.2 on day 2). Scarcity at launch
 //    shows in the price, not in empty shelves. The Chaos Orb stays 1.
-//  - Volume (spread, how much an hour can trade): poe.ninja's chaos per hour on that day x 168, over Hours = 168, as
+//  - Volume (spread and patient order timing): poe.ninja's chaos per hour on that day x 168, over Hours = 168, as
 //    liveeconomy's weekly volume, at least THIN_SHARE of its usual volume (days before it traded: thin, wide spread).
 //    Estimated items (never on poe.ninja's exchange) trade at their estimated volume.
 import { existsSync, readFileSync } from 'node:fs'

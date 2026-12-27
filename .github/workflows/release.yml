@@ -83,6 +83,12 @@ jobs:
           else
             python mod/package.py --server LocalExile --archives Archives --client-sdk-feed client-sdk
           fi
+      - name: Test Faustus buys and sales with LocalExile
+        working-directory: mod/le-trade/server
+        shell: bash
+        run: |
+          node --import tsx scripts/test-exchange-rates.ts |
+            dotnet run -c Release --project ../mod/le-trade-exchange-test -p:LocalExileRoot="$GITHUB_WORKSPACE/LocalExile"
       - name: Test supervised market startup and Autoprice
         run: |
           unzip -q mod/release/*.zip -d "$RUNNER_TEMP/market"

@@ -114,8 +114,16 @@ for the League Clock's day:
   currency shards: their orb / 20);
 - each price rolled within ±10% per league (a fixed offset per item and a slow weekly drift, from the league seed), so no
   two leagues trade at the same prices; LE.trade's own currency rates use the same prices;
-- an item only from the day it really traded in Allflame, a thin market only in some hours: no Mirror on day 1 or 2, one
-  in most hours of day 3, every hour from day 4.
+- prices from the first hour, with a launch premium that fades by day 3. Before an item's first recorded trade,
+  the exchange uses its first known price.
+
+LE.trade increases the hourly stock available across every exchange category so earlier Divine trades no longer
+empty unrelated pairs during normal play. Historical volumes still determine spreads and waiting times for
+patient orders. Heavy trading can still exhaust the reserve until the next hour.
+
+LocalExile limits a direct ratio to 65,000 to 1. If a very expensive item shows **No Stock** for Chaos, trade
+Chaos for Divines first, then buy the item with Divines. For very cheap items, trade Divines for Chaos first.
+To sell, reverse those steps. Each trade has its own spread and gold fee.
 
 Both this and liveeconomy write `data\currency-exchange-rates.json`: turn liveeconomy off. Nothing goes to the internet.
 
