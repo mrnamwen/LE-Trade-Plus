@@ -17,6 +17,8 @@ export interface Pack {
   names: Record<string, string>
   /** Mod line templates, numbers as #: "#% increased maximum Life". */
   statmap: Record<string, string>
+  /** Optional display templates keyed by trade stat ID, including pseudo stats. */
+  tradeStats?: Record<string, string>
   /** What ItemPopup prints itself: influence names, requirement and property names, flags. */
   item: {
     influence: Record<string, string>

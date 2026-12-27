@@ -3,7 +3,7 @@
   "name": "LE.trade Plus",
   "description": "Maintained continuation of LE.trade for LocalExile: in-game Trade Market panel, buying in hideouts and the Market Hideout, Faustus Merchant Tabs with one-click batch autoprice, Currency Exchange at 3.29 prices, Order a Craft & Wanted Buy Orders, Bulk Stash Liquidation, Live Search ('Whoop') + LECE toasts/audio, Valdo Maps, Mercenary Warrants, auto-detected Atlas Idols, Timeless/Cluster summaries, MCM settings, and EN/ZH/RU localization.",
   "author": "mrnamwen (fork of Woofeddd & LootSloot)",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "compatibleClientVersions": [
     "0.10.0-beta"
   ],

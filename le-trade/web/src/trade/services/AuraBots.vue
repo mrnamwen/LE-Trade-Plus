@@ -3,6 +3,7 @@
 // else whole Divines with the change to Faustus's Earnings); the bot appears beside your character and follows you.
 import { computed, ref } from 'vue'
 import Price from './Price.vue'
+import { formatUi, t } from '../../i18n/data'
 import { act, auraName, minutesLeft, type Bot, type BotAuraDetail, type BotRole, type Svc } from './svc'
 
 const props = defineProps<{ svc: Svc }>()
@@ -25,23 +26,24 @@ function why(b: Bot): string | null {
 }
 function effectBreakdownTitle(b: Bot): string {
   const e = b.auraEffectBreakdown
-  if (!e) return `+${b.auraEffect}% 光环效果`
+  if (!e) return formatUi('+{0}% Aura Effect', b.auraEffect)
   const parts: string[] = []
-  if (e.tree) parts.push(`天赋树 +${e.tree}%`)
-  if (e.ascendancy) parts.push(`升华 +${e.ascendancy}%`)
-  if (e.anoint) parts.push(`涂油 +${e.anoint}%`)
-  if (e.mastery) parts.push(`专精 +${e.mastery}%`)
-  if (e.gear) parts.push(`装备 +${e.gear}%`)
-  if (e.clusters) parts.push(`星团珠宝 +${e.clusters}%`)
-  return `平均 +${e.average}% 光环效果（基础 +${e.base}%：${parts.join('、') || '基础'}）`
+  if (e.tree) parts.push(formatUi('Tree +{0}%', e.tree))
+  if (e.ascendancy) parts.push(formatUi('Ascendancy +{0}%', e.ascendancy))
+  if (e.anoint) parts.push(formatUi('Anoint +{0}%', e.anoint))
+  if (e.mastery) parts.push(formatUi('Mastery +{0}%', e.mastery))
+  if (e.gear) parts.push(formatUi('Gear +{0}%', e.gear))
+  if (e.clusters) parts.push(formatUi('Clusters +{0}%', e.clusters))
+  return [formatUi('Average +{0}% aura effect (base +{1}%)', e.average, e.base), ...parts].join(' · ')
 }
 function auraTitle(a: BotAuraDetail): string {
-  const gen = a.supportEffectPct ? `，含 +${a.supportEffectPct}% 慷慨辅助效果` : ''
-  const per = a.perAuraEffectPct ? `，技能石专属 +${a.perAuraEffectPct}%` : ''
-  return `${a.name} — 宝石等级 ${a.gemLevel}（生效等级 ${a.effectiveLevel}），效果 +${a.totalAuraEffectPct}%${gen}${per}（${a.slot}）`
+  const parts = [formatUi('{0} — Gem level {1} (effective level {2}), +{3}% effect', a.name, a.gemLevel, a.effectiveLevel, a.totalAuraEffectPct)]
+  if (a.supportEffectPct) parts.push(formatUi('Includes +{0}% from Generosity', a.supportEffectPct))
+  if (a.perAuraEffectPct) parts.push(formatUi('Gem bonus +{0}%', a.perAuraEffectPct))
+  return parts.join(' · ') + ` (${a.slot})`
 }
-const linkedTitle = (name: string, level: number, slot: string) => `${name} 等级 ${level}（${slot}），已连接到你身上`
-const curseTitle = (name: string, level: number, slot: string) => `${name} 等级 ${level}（${slot}），通过渎神施加`
+const linkedTitle = (name: string, level: number, slot: string) => formatUi('{0} level {1} ({2}), linked to you', name, level, slot)
+const curseTitle = (name: string, level: number, slot: string) => formatUi('{0} level {1} ({2}), applied by Blasphemy', name, level, slot)
 async function rent(b: Bot) {
   busy.value = true
   try { if (await act('/bots', { botId: b.id })) emit('changed') } finally { busy.value = false }
@@ -73,15 +75,15 @@ async function rent(b: Bot) {
           <span class="ab-name">{{ b.name }}</span>
           <span class="ab-role" :class="b.role">{{ ROLE_LABEL[b.role] }}</span>
         </div>
-        <div class="ab-what">{{ b.cls }} · {{ b.ascendancy }} · 等级 {{ b.level }} · <b>{{ b.stage }}</b></div>
+        <div class="ab-what">{{ b.cls }} · {{ b.ascendancy }} · {{ t('Level') }} {{ b.level }} · <b>{{ b.stage }}</b></div>
         <ul v-if="b.links?.length || b.curses?.length || b.role === 'mf'" class="ab-gives ab-support">
-          <li v-for="l in b.links" :key="l.id" :title="linkedTitle(l.name, l.gemLevel, l.slot)">{{ l.name }} <span class="ab-lvl">{{ l.gemLevel }} 级</span></li>
-          <li v-for="c in b.curses" :key="c.id" :title="curseTitle(c.name, c.gemLevel, c.slot)">{{ c.name }} <span class="ab-lvl">{{ c.gemLevel }} 级</span></li>
+          <li v-for="l in b.links" :key="l.id" :title="linkedTitle(l.name, l.gemLevel, l.slot)">{{ l.name }} <span class="ab-lvl">{{ formatUi('Lv {0}', l.gemLevel) }}</span></li>
+          <li v-for="c in b.curses" :key="c.id" :title="curseTitle(c.name, c.gemLevel, c.slot)">{{ c.name }} <span class="ab-lvl">{{ formatUi('Lv {0}', c.gemLevel) }}</span></li>
           <li v-if="b.role === 'mf'" title="From its gear; counts on your rare and unique kills where it beats yours">{{ b.mf.iir }}% Item Rarity<template v-if="b.mf.iiq"> · {{ b.mf.iiq }}% Quantity</template></li>
         </ul>
         <ul v-if="b.auraDetails?.length" class="ab-gives">
           <li v-for="a in b.auraDetails" :key="a.id" :title="auraTitle(a)">
-            {{ a.name }} <span class="ab-lvl">{{ a.effectiveLevel }} 级</span>
+            {{ a.name }} <span class="ab-lvl">{{ formatUi('Lv {0}', a.effectiveLevel) }}</span>
           </li>
         </ul>
         <ul v-else-if="b.auras.length" class="ab-gives">
@@ -92,8 +94,8 @@ async function rent(b: Bot) {
         </div>
         <div class="ab-facts">
           <span v-if="b.auras.length" :title="effectBreakdownTitle(b)">Aura effect <b>+{{ b.auraEffect }}%</b></span>
-          <span v-if="b.build" :title="`${b.build.title} (${b.build.id})`">流派 <b>{{ b.build.treeNodeCount }} 点</b></span>
-          <span v-if="b.mtx" :title="`外观：${b.mtx.title}（作者 ${b.mtx.author}，${b.mtx.pieceCount} 件）`">外观 <b>{{ b.mtx.title }}</b></span>
+          <span v-if="b.build" :title="`${b.build.title} (${b.build.id})`">Build <b>{{ formatUi('{0} points', b.build.treeNodeCount) }}</b></span>
+          <span v-if="b.mtx" :title="formatUi('{0} by {1} ({2} pieces)', b.mtx.title, b.mtx.author, b.mtx.pieceCount)">Cosmetics <b>{{ b.mtx.title }}</b></span>
         </div>
         <div class="ab-buy">
           <Price :amount="b.priceChaos" />

@@ -5,7 +5,32 @@
 // through to English, so a partial dictionary is never fatal.
 import type { Pack } from './pack'
 import names from './zh.names.json'
-import statmap from './zh.statmap.json'
+import baseStatmap from './zh.statmap.json'
+import statmapExtra from './zh.statmap-extra.json'
+import tradeStats from './trade-market-stats-zh.json'
+
+// Stat shapes missing from the upstream display map. The Chinese wording follows the market stat
+// dictionary in the bridge mod (trade-market-stats-zh.json), without its filter-only "(区域)" suffix.
+const statmap: Record<string, string> = {
+  '#% increased Physical Damage': '物理伤害提高 #%',
+  '#% increased Rarity of Items found in this Area': '地图内的物品稀有度提高 #%',
+  'Adds # to # Physical Damage': '该装备附加 # - # 基础物理伤害',
+  'Adds # to # Physical Damage to Attacks': '攻击附加 # - # 基础物理伤害',
+  'Adds # to # Cold Damage': '该装备附加 # - # 基础冰霜伤害',
+  'Adds # to # Cold Damage to Attacks': '攻击附加 # - # 基础冰霜伤害',
+  'Adds # to # Cold Damage to Spells': '法术附加 # - # 基础冰霜伤害',
+  // Placeholder-only sample mods on the "Order a craft" preview form (no digits to fill yet).
+  '+# to maximum Life': '+# 最大生命',
+  '+#% to Fire Resistance': '+#% 火焰抗性',
+  '+#% to Cold Resistance': '+#% 冰霜抗性',
+  '+#% to Lightning Resistance': '+#% 闪电抗性',
+  '+#% to Chaos Resistance': '+#% 混沌抗性',
+  '+# to maximum Energy Shield': '+# 最大能量护盾',
+  // Service mirror rotations: concrete mod lines from the Standard mirror pool that the upstream
+  // shape/key map does not cover (all 848 Standard mirrors plus all 20 rotating templates were audited).
+  ...statmapExtra,
+  ...baseStatmap,
+}
 
 export const ZH: Record<string, string> = {
   // ---------------- masthead / tabs
@@ -485,6 +510,24 @@ export const ZH: Record<string, string> = {
   'All': '全部',
   'Your bots': '你的机器人',
   'min left': '分钟剩余',
+  'Buy {0} for {1}? Payment comes from your in-game stash.': '购买{0}，需要 {1}？费用将从你在游戏中的仓库扣除。',
+  '+{0}% Aura Effect': '+{0}% 光环效果',
+  'Tree +{0}%': '天赋树 +{0}%',
+  'Ascendancy +{0}%': '升华 +{0}%',
+  'Anoint +{0}%': '涂油 +{0}%',
+  'Mastery +{0}%': '专精 +{0}%',
+  'Gear +{0}%': '装备 +{0}%',
+  'Clusters +{0}%': '星团珠宝 +{0}%',
+  'Average +{0}% aura effect (base +{1}%)': '平均 +{0}% 光环效果（基础 +{1}%）',
+  '{0} — Gem level {1} (effective level {2}), +{3}% effect': '{0} — 宝石等级 {1}（生效等级 {2}），效果 +{3}%',
+  'Includes +{0}% from Generosity': '含 +{0}% 慷慨辅助效果',
+  'Gem bonus +{0}%': '技能石专属 +{0}%',
+  '{0} level {1} ({2}), linked to you': '{0} 等级 {1}（{2}），已连接到你身上',
+  '{0} level {1} ({2}), applied by Blasphemy': '{0} 等级 {1}（{2}），通过渎神施加',
+  'Lv {0}': '{0} 级',
+  '{0} points': '{0} 点',
+  '{0} by {1} ({2} pieces)': '外观：{0}（作者 {1}，{2} 件）',
+  'Cosmetics': '外观',
   'Aura effect': '光环效果',
   'Style': '外观',
   'From its gear; counts on your rare and unique kills where it beats yours': '来自其装备；在你击杀稀有和传奇怪物时，若高于你自己的则生效',
@@ -1185,6 +1228,7 @@ export const ZH_RULES: [RegExp, string][] = [
 
 const pack: Pack = {
   htmlLang: 'zh-CN',
+  tradeStats,
   script: /[\u4e00-\u9fff]/,
   ui: ZH, bilingual: BILINGUAL, prefix: ZH_PREFIX, rules: ZH_RULES,
   names: names as Record<string, string>,

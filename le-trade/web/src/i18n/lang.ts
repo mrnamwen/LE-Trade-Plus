@@ -44,7 +44,12 @@ export const lang = ref<Lang>(read())
 export function setLang(v: Lang): void {
   try { localStorage.setItem(KEY, v) } catch { /* private mode */ }
   lang.value = v
-  location.reload()
+  // An explicit URL language takes precedence over storage on the next load.
+  const url = new URL(location.href)
+  if (url.searchParams.has('lang')) {
+    url.searchParams.set('lang', v)
+    location.replace(url.toString())
+  } else location.reload()
 }
 
 /** The language as it stood when this page started; the API layer translates (or not) with it. */

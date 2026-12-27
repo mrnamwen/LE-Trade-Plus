@@ -20,7 +20,7 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.6.3 |
+| **Release** | 0.6.4 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
 | **Optional** | LECE (LocalExile Client Extender `>=1.9.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D), price menu (F8), Live Search toasts/audio, and Merchant/Stash toolbars |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
@@ -48,6 +48,12 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.6.4
+
+- Fixed Chinese stat filters on English and Russian trade searches. The picker and selected filters now use the active language. Changing the language also updates any explicit `?lang=` in the URL.
+- Fixed Chinese text in stash tab purchase prompts, aura bot details and service messages when using another language.
+- Expanded Simplified Chinese translations for Autoprice, Live Search, craft and wanted orders, bulk liquidation and jewel summaries. Updated the web and in-game market dictionaries. Thanks to [maoniufei](https://github.com/maoniufei) for [PR #1](https://github.com/mrnamwen/LE-Trade-Plus/pull/1).
 
 ## What's new in 0.6.3
 

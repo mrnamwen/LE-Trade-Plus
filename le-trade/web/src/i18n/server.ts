@@ -2,9 +2,7 @@
 // stay exactly as the server sent them, because the search and the "click a mod line to filter by it"
 // matching work on those. Mod lines get a translated twin in `modsTr`, so a tooltip can show both.
 import { trMod, trName, known, t } from './data'
-import { startLang } from './lang'
 import { pack } from './pack'
-import tradeStatsZh from './trade-market-stats-zh.json'
 import bulkNamesZh from './zh.bulk-names.json'
 
 interface OptionLike { id?: unknown; text?: string }
@@ -133,8 +131,6 @@ function serviceItemName(s: string): string {
   return s
 }
 
-const TRADE_STAT_ZH = tradeStatsZh as Record<string, string>
-
 /** Fill a "#"-template from the market stat dictionary with the concrete numbers in `text`. */
 function fillStatTemplate(template: string, text: string): string {
   const nums = text.match(/[-+]?\d+(?:\.\d+)?/g) ?? []
@@ -150,7 +146,7 @@ function fillStatTemplate(template: string, text: string): string {
 
 /** Display text for a trade stat entry. The stable id is still the submitted search key. */
 export function trTradeStat(id: string | undefined, text: string): string {
-  const template = id ? TRADE_STAT_ZH[id] : undefined
+  const template = id ? pack()?.tradeStats?.[id] : undefined
   return template ? fillStatTemplate(template, text) : (trMod(text) ?? text)
 }
 
@@ -159,7 +155,7 @@ function serviceMod(s: string, tradeId?: string): string {
   const core = more ? s.replace(/\s+or more$/i, '') : s
   let translated = trMod(core) ?? (known(core) ? t(core) : core)
   // The market stat dictionary is keyed by the stable stat id; use it when the text-template map has no shape.
-  if (translated === core && tradeId && TRADE_STAT_ZH[tradeId]) translated = fillStatTemplate(TRADE_STAT_ZH[tradeId], core)
+  if (translated === core && tradeId) translated = trTradeStat(tradeId, core)
   return more ? `${translated} 或以上` : translated
 }
 
@@ -246,7 +242,7 @@ function serviceMessage(s: string): string {
 }
 
 /** Service actions throw before the shared API response translator sees an error body. */
-export function trServiceError(s: string): string { return serviceMessage(s) }
+export function trServiceError(s: string): string { return pack()?.htmlLang === 'zh-CN' ? serviceMessage(s) : s }
 
 function trServiceMod<T extends Record<string, unknown>>(mod: T): T {
   return typeof mod.text === 'string'
@@ -419,7 +415,8 @@ function trProfile(json: unknown): unknown {
 
 /** The dispatcher shared/api.ts calls on every response. English mode gets the payload untouched. */
 export function translateResponse(url: string, json: unknown): unknown {
-  if (startLang === 'en') return json
+  const active = pack()
+  if (!active) return json
   if (!json || typeof json !== 'object') return json
   const body = json as Record<string, unknown>
   const path = url.replace(/^https?:\/\/[^/]+/, '')
@@ -438,7 +435,9 @@ export function translateResponse(url: string, json: unknown): unknown {
     return { ...body, result: (body.result as unknown[]).map(trResult) }
   }
 
-  if (path.startsWith('/api/le/profiles/') && /\/services(?:\/|\?|$)/.test(path)) return trServices(json)
+  if (path.startsWith('/api/le/profiles/') && /\/services(?:\/|\?|$)/.test(path)) {
+    return active.htmlLang === 'zh-CN' ? trServices(json) : json
+  }
   if (path.startsWith('/api/le/profiles/') || path.startsWith('/api/le/wealth/')) return trProfile(json)
 
   return json

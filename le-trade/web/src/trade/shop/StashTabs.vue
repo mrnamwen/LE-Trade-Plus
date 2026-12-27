@@ -4,7 +4,7 @@ import { onMounted, ref, watch } from 'vue'
 import Icon from '../../shared/Icon.vue'
 import { api } from '../../shared/api'
 import { session, toast } from '../../shared/session'
-import { tText } from '../../i18n/data'
+import { formatUi, tText } from '../../i18n/data'
 
 interface ShopTab { id: string; name: string; size: string; price: number; unit: 'chaos' | 'divine'; max: number; owned: number }
 const tabs = ref<ShopTab[]>([])
@@ -25,8 +25,8 @@ const icon = (id: string) => `tab-${id}` as 'tab-normal'
 
 async function buy(t: ShopTab) {
   const tabName = tText(t.name) ?? t.name
-  const priceText = t.unit === 'divine' ? `${t.price} 个神圣石` : `${t.price} 个混沌石`
-  if (!confirm(`购买${tabName}，需要 ${priceText}？费用将从你在游戏中的仓库扣除。`)) return
+  const priceText = tText(price(t)) ?? price(t)
+  if (!confirm(formatUi('Buy {0} for {1}? Payment comes from your in-game stash.', tabName, priceText))) return
   busy.value = true
   try {
     const r = await api<{ message: string; owned: number }>('POST', url(), { id: t.id })

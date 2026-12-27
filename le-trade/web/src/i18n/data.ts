@@ -2,39 +2,15 @@
 // stat templates that turn "#% increased maximum Life" into "生命上限提高 #%". Without a pack (English) every
 // helper gives its input back or null.
 import { pack, type Pack } from './pack'
-import statmapExtra from './zh.statmap-extra.json'
 
 const EMPTY: Record<string, string> = {}
 const P = (): Pack | null => pack()
 const NAMES_ = () => P()?.names ?? EMPTY
-const STATMAP_ = () => P()?.statmap ?? EMPTY
 
 // Some upstream zh.statmap entries still carry AutoTranslator markup around their placeholders,
 // for example `<AT1>{{#}} 灵体数量上限`. Those tags are not game UI text: drop them before filling the numbers.
 function cleanStatTemplate(template: string): string {
   return template.includes('{{') ? template.replace(/<[^>]+>/g, '').replace(/\{\{|\}\}/g, '') : template
-}
-
-// Stat shapes missing from the upstream display map. The Chinese wording follows the market stat
-// dictionary in the bridge mod (trade-market-stats-zh.json), without its filter-only "(区域)" suffix.
-const STATMAP_EXTRA: Record<string, string> = {
-  '#% increased Physical Damage': '物理伤害提高 #%',
-  '#% increased Rarity of Items found in this Area': '地图内的物品稀有度提高 #%',
-  'Adds # to # Physical Damage': '该装备附加 # - # 基础物理伤害',
-  'Adds # to # Physical Damage to Attacks': '攻击附加 # - # 基础物理伤害',
-  'Adds # to # Cold Damage': '该装备附加 # - # 基础冰霜伤害',
-  'Adds # to # Cold Damage to Attacks': '攻击附加 # - # 基础冰霜伤害',
-  'Adds # to # Cold Damage to Spells': '法术附加 # - # 基础冰霜伤害',
-  // Placeholder-only sample mods on the "Order a craft" preview form (no digits to fill yet).
-  '+# to maximum Life': '+# 最大生命',
-  '+#% to Fire Resistance': '+#% 火焰抗性',
-  '+#% to Cold Resistance': '+#% 冰霜抗性',
-  '+#% to Lightning Resistance': '+#% 闪电抗性',
-  '+#% to Chaos Resistance': '+#% 混沌抗性',
-  '+# to maximum Energy Shield': '+# 最大能量护盾',
-  // Service mirror rotations: concrete mod lines from the Standard mirror pool that the upstream
-  // shape/key map does not cover (all 848 Standard mirrors plus all 20 rotating templates were audited).
-  ...(statmapExtra as Record<string, string>),
 }
 
 /** The UI dictionary, also by lower case: the page's wording changes case now and then ("Search listed items"). */
@@ -55,12 +31,20 @@ export const known = (s: string): boolean => uiKey(s) !== undefined
 
 /** Translate one UI string; unknown strings come back unchanged. */
 export function t(s: string): string {
-  const hit = dictCache.get(s)
+  const p = P()
+  if (!p) return s
+  const cacheKey = p.htmlLang + '\u0000' + s
+  const hit = dictCache.get(cacheKey)
   if (hit !== undefined) return hit
   const k = uiKey(s)
-  const out = k === undefined ? s : P()!.ui[k]
-  dictCache.set(s, out)
+  const out = k === undefined ? s : p.ui[k]
+  dictCache.set(cacheKey, out)
   return out
+}
+
+/** Translate the template before inserting names, numbers or other already formatted values. */
+export function formatUi(template: string, ...values: (string | number)[]): string {
+  return t(template).replace(/\{(\d+)\}/g, (token, index) => String(values[Number(index)] ?? token))
 }
 
 /** The strings the player sees bilingual, 中文[ENGLISH]. */
@@ -143,13 +127,15 @@ function trTypeLine(s: string): string | null {
 
 /** A name that arrived as one text node: an exact name, or a magic item's type line. */
 export function trItemLine(s: string): string | null {
-  if (!P()) return null
-  if (shiftCache.has(s)) return shiftCache.get(s)!
+  const p = P()
+  if (!p) return null
+  const cacheKey = p.htmlLang + '\u0000' + s
+  if (shiftCache.has(cacheKey)) return shiftCache.get(cacheKey)!
   const NAMES = NAMES_()
   let out: string | null = null
   if (NAMES[s]) out = NAMES[s]
   else if (s.length > 3 && !ROMAN.test(s) && /^[A-Z]/.test(s)) out = trTypeLine(s)
-  shiftCache.set(s, out)
+  shiftCache.set(cacheKey, out)
   return out
 }
 
@@ -157,24 +143,24 @@ export function trItemLine(s: string): string | null {
 
 /** One mod line: "#% increased maximum Life" template, the numbers put back. */
 export function trMod(line: string): string | null {
-  if (!P()) return null
-  const STATMAP = STATMAP_()
-  const hit = lineCache.get(line)
+  const p = P()
+  if (!p) return null
+  const cacheKey = p.htmlLang + '\u0000' + line
+  const hit = lineCache.get(cacheKey)
   if (hit !== undefined) return hit === '' ? null : hit
   const nums: string[] = []
   const shape = line.replace(/([-+]?\d+(?:\.\d+)?)/g, (_m, n: string) => {
     nums.push(n)
     return '#'
   })
-  let tpl = STATMAP[shape] ?? STATMAP_EXTRA[shape]
-  if (!tpl && (STATMAP[line] || STATMAP_EXTRA[line])) tpl = STATMAP[line] ?? STATMAP_EXTRA[line]
+  let tpl = p.statmap[shape] ?? p.statmap[line]
   let out: string | null = null
   if (tpl) {
     tpl = cleanStatTemplate(tpl)
     let i = 0
     out = tpl.replace(/#/g, () => nums[i++] ?? '#')
   }
-  lineCache.set(line, out ?? '')
+  lineCache.set(cacheKey, out ?? '')
   return out
 }
 
@@ -194,7 +180,9 @@ export interface Parts {
  * bilingual, so they can be shown as 中文[ENGLISH]. Null when nothing matched.
  */
 export function tParts(raw: string): Parts | null {
-  const cacheKey = '\u0000' + raw
+  const p = P()
+  if (!p) return null
+  const cacheKey = '\u0000' + p.htmlLang + '\u0000' + raw
   const hit = lineCache.get(cacheKey)
   if (hit !== undefined) {
     if (hit === '') return null
@@ -207,9 +195,8 @@ export function tParts(raw: string): Parts | null {
   let zh: string | null = null
   let en: string | null = null
   let block = false
-  const p = P()
-  const key = core && p ? uiKey(core) : undefined
-  if (core && p) {
+  const key = core ? uiKey(core) : undefined
+  if (core) {
     if (key !== undefined) {
       zh = p.ui[key]
       if (p.bilingual.has(key)) en = core
