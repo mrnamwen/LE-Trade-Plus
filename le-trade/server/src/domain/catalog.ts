@@ -56,6 +56,8 @@ export interface CatalogUnique {
   foulbornReplaces?: Record<string, string>
   /** Relative drop weight (lower = rarer); null for encounter-only uniques. */
   weight: number | null
+  /** The normal artwork itself is a race reward in the client's stash layout. */
+  raceReward?: boolean
 }
 export interface StatGroup { id: string; label: string; entries: { id: string; text: string; type: string }[] }
 

@@ -1,12 +1,17 @@
 <script setup lang="ts">
 // Small line icons drawn for LE.trade (24x24, stroke = currentColor).
 defineProps<{ name: 'search' | 'history' | 'settings' | 'about' | 'plus' | 'down' | 'up' | 'close' | 'refresh' | 'copy' | 'target' | 'bag' | 'check' | 'chart' | 'coins' | 'mirror' | 'scroll'
-  | 'shop' | 'tab-normal' | 'tab-premium' | 'tab-quad' | 'tab-merchant' }>()
+  | 'lock' | 'unlock' | 'shop' | 'tab-normal' | 'tab-premium' | 'tab-quad' | 'tab-merchant' }>()
 </script>
 
 <template>
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-    <template v-if="name === 'search'"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5.5 5.5" /></template>
+    <template v-if="name === 'lock' || name === 'unlock'">
+      <rect x="4" y="10" width="16" height="12" rx="2" />
+      <path :d="name === 'lock' ? 'M7 10V7a5 5 0 0 1 10 0v3' : 'M7 10V7a5 5 0 0 1 10 0'" />
+      <path d="M12 15v2" />
+    </template>
+    <template v-else-if="name === 'search'"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5.5 5.5" /></template>
     <template v-else-if="name === 'history'"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></template>
     <template v-else-if="name === 'settings'"><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" /></template>
     <template v-else-if="name === 'about'"><circle cx="12" cy="12" r="8.5" /><path d="M9.6 9.3a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.6M12 16.8v.2" /></template>

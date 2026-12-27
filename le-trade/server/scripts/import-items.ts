@@ -377,7 +377,7 @@ for (const r of q('SELECT WordsKey, ItemVisualIdentityKey FROM UniqueStashLayout
 }
 const wdb = new DatabaseSync(join(leData, 'world.db'), { readOnly: true })
 const wq = (sql: string) => wdb.prepare(sql).all() as Line[]
-const baseInfo = new Map(q('SELECT Id, Name, ItemClassesKey, Width, Height, DropLevel FROM BaseItemTypes').map(r => [r.Id as string, r]))
+const baseInfo = new Map(q('SELECT Id, Name, ItemClassesKey, Width, Height, DropLevel, Implicit_ModsKeys FROM BaseItemTypes').map(r => [r.Id as string, r]))
 const classIds = q('SELECT _row, Id FROM ItemClasses').map(r => r.Id as string)
 const baseOfName = new Map(bases.map(b => [b.name as string, b]))
 const dropWeight = new Map(wq('SELECT name, weight FROM unique_weights').map(r => [r.name as string, r.weight as number]))
@@ -425,8 +425,10 @@ for (const u of wq('SELECT * FROM unique_items WHERE enabled = 1')) {
     if (own.length) out.ranges = Object.fromEntries(own.map(x => [at(x), [x.min, x.max]]))
     return out
   }
+  // Unique-only bases can be absent from the crafting catalogue. Their implicit rolls still affect value.
+  const baseImplicits = catBase?.implicits ?? (JSON.parse(bi.Implicit_ModsKeys ?? '[]') as number[]).map(k => modIdOfRow.get(k))
   const implicits = u.own_implicits ? rows.filter(r => r.implicit).filter(r => useMod(r.mod, true)).map(roll)
-    : (catBase?.implicits ?? []).filter((m: string) => useMod(m, true)).map((m: string) => ({ mod: m }))
+    : baseImplicits.filter((m: string) => useMod(m, true)).map((m: string) => ({ mod: m }))
   const mods = rows.filter(r => !r.implicit).filter(r => useMod(r.mod, false)).map(roll)
   const groups = (uGroups.get(key(u)) ?? []).map(g => ({
     count: g.count, ...(g.section === 6 ? { enchant: true } : {}), ...(g.high_level ? { highLevel: g.high_level, highCount: g.high_level_count } : {}),
@@ -452,6 +454,12 @@ for (const j of wq('SELECT * FROM unique_jewels WHERE enabled = 1')) {
     .map(r => ({ mod: r.mod, ...(r.value !== null ? { ranges: { 0: [r.value, r.value] } } : {}) }))
   uniques.push({ name: j.name, base: j.base, baseId: b.id, category: b.category, w: b.w, h: b.h, icon, level: j.level, dropLevel: b.dropLevel, corrupted: !!j.corrupted, implicits: [], mods, weight: dropWeight.get(j.name) ?? null })
 }
+// An alternate-art race prize does not make the ordinary version of that unique a prize.
+const raceRewards = new Set(q(`SELECT trim(w.Text) AS name FROM UniqueStashLayout s
+  JOIN Words w ON w._row = s.WordsKey JOIN RaceRewardToMicro r ON r.Id = s.ItemVisualIdentityKey
+  WHERE s.IsAlternateArt = 0`).map(r => r.name as string))
+for (const u of uniques) if (raceRewards.has(u.name)) u.raceReward = true
+
 // Timeless jewels (world.db timeless_jewels, LocalExile TimelessJewelCatalog.cs): the faction's alternate-tree mod with
 // its seed range (the seed is the mod's stat 1, the conqueror its stat 2); Militant Faith also rolls two devotion mods.
 const devotion = q("SELECT Id FROM Mods WHERE GenerationType = 3 AND Id LIKE '%PerDevotion%' AND Id != 'ReducedManaCostPerDevotion'").map(r => r.Id as string)
@@ -493,7 +501,7 @@ const ringAnoints = q(`SELECT r.BlightCraftingItemsKeys AS k, m.Id AS id FROM Bl
 type ModSource = { kind: 'essence' | 'corruptedEssence' | 'fossil' | 'temple' | 'breach'; name: string; price?: string; bases?: string[]; mods: Record<string, string[]> }
 const modSources: ModSource[] = []
 const basesOf = group(bases, b => b.category as string, b => b)
-const statsOf = (id: string) => (modById.get(id)?.stats ?? []).map((s: Line) => s.id as string)
+const statsOf = (id: string): string[] => (modById.get(id)?.stats ?? []).map((s: Line) => s.id as string)
 const poolStats = new Map([...basesOf].map(([c, bs]) => [c, new Set(bs.flatMap(b => (pools.get(b.pool) ?? []).flatMap(e => statsOf(e.mod))))]))
 /** A mod the category's own pool cannot make: at least one of its stats is not in that pool. */
 const exclusive = (c: string, id: string) => { const s = poolStats.get(c); return !!s && statsOf(id).some(x => !s.has(x)) }

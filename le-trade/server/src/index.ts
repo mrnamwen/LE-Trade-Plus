@@ -152,7 +152,12 @@ setInterval(() => { try { wealth.tick() } catch (e) { app.log.warn(`wealth: ${(e
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => { try { market.save(); db.close() } finally { process.exit(0) } })
 
 const exchange = new Exchange(rates, bridge)
-const mirrorService = new MirrorService(db, market, bridge, rates)
+// The browser can select the account itself, while Faustus always sends the buying character.
+const mirrorAccounts = accounts?.available() ? accounts : null
+const mirrorService = new MirrorService(db, market, bridge, rates, profile => {
+  const account = mirrorAccounts?.account(profile)
+  return account ? `account:${account.id}` : `profile:${profile.toLowerCase()}`
+})
 // Sign-in first: its hook guards the Profile routes registered below.
 registerAuth(app, { accounts, sessions: new AuthSessions(db), players })
 registerTradeApi(app, market, exchange)

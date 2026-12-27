@@ -147,7 +147,7 @@ test('all 9 Demigod uniques work in fromGameItem, toGiveSpec, autoPriceNotes, an
       { fairValue: it => fairValueChaos(it, phase), toChaos: p => (p.currency === 'divine' ? 200 : p.currency === 'mirror' ? 100000 : 1) },
       [{ itemId: 1, item: g }],
     )
-    assert.ok(notes['1'], `expected autoprice note for ${u.name}`)
+    assert.match(notes[1], /^~price [1-9]\d* (divine|mirror)$/, u.name)
     const clip = parseItemText(`Rarity: Unique\n${u.name}\n${u.base}\n--------\nItem Level: 84`)
     const found = findBase(clip)
     assert.equal(found?.id, u.baseId, `findBase failed for ${u.name} (${u.base})`)

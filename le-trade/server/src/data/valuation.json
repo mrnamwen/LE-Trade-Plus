@@ -62,6 +62,13 @@
   },
   "uniqueSmoothingDays": 2,
   "unpricedUniqueCapChaos": 300,
+  "unpricedUnique": {
+    "_note": "Only used without market data or a configured price floor. Race prizes use the league's Mirror rate before roll adjustments. Set raceRewardMirrors to 0 for normal weight pricing. Other uniques use baseChaos divided by weight raised to weightExponent, capped by unpricedUniqueCapChaos before phase scaling.",
+    "raceRewardMirrors": 2,
+    "baseChaos": 1.5,
+    "weightExponent": 1.1,
+    "missingWeight": 0.02
+  },
   "uniqueRangesDiv": {
     "_note": "Typical PoE league value in divines for chase uniques: [min, max] per League Phase (or all). The poe.ninja price is clamped into this range; null = no limit. One league (Allflame) alone skews some of them. Svalinn, Original Sin, Voices: real Allflame price on purpose.",
     "Headhunter": {

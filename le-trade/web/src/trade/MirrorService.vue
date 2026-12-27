@@ -2,17 +2,19 @@
 // Mirror Service tab: rotating curated perfect 3.29.3 rares. As on the public mirror-shop sites: a card per item with the
 // shop fee in Divines (plus the Mirror of Kalandra that makes the copy), the item's owner and the shop's contact
 // character, online/AFK status, search over name/base/mods/owner, category counts, a low-fee filter and sorting.
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { api, profileUrl, type ApiItem } from '../shared/api'
 import Icon from '../shared/Icon.vue'
 import ItemIcon from '../shared/ItemIcon.vue'
 import ItemPopup from '../shared/ItemPopup.vue'
-import { ensureProfile, refresh, session, toast } from '../shared/session'
+import { ensureProfile, refresh, requireProfile, session, toast } from '../shared/session'
 import { itemText } from './itemText'
 import { data, settings } from './store'
 
 interface MirrorServiceItem {
   id: string
+  locked: boolean
+  retained: boolean
   templateId: string
   title: string
   build: string
@@ -57,6 +59,8 @@ const selectedSlot = ref('all')
 const selectedBuild = ref('all')
 const lowFeeOnly = ref(false)
 const onlineOnly = ref(false)
+const lockedOnly = ref(false)
+const lockedCount = computed(() => rotation.value?.items.filter(e => e.locked).length ?? 0)
 const sortBy = ref<SortKey>('fee-asc')
 const now = ref(Date.now())
 let timer: number | null = null
@@ -75,6 +79,7 @@ const base = computed(() => (rotation.value?.items ?? []).filter(e =>
   (selectedBuild.value === 'all' || e.build === selectedBuild.value)
   && (!lowFeeOnly.value || e.feeDivines <= (rotation.value?.lowFeeDivines ?? 0))
   && (!onlineOnly.value || e.status === 'online')
+  && (!lockedOnly.value || e.locked)
   && (!query.value.trim() || query.value.toLowerCase().trim().split(/\s+/).every(w => haystack(e).includes(w)))))
 
 /** Category chips with the count of items each would show (the other filters applied). */
@@ -108,18 +113,41 @@ const countdown = computed(() => {
 const mirrorInDiv = computed(() =>
   rotation.value?.divineChaos ? Math.round(rotation.value.mirrorChaos / rotation.value.divineChaos) : 0)
 
-async function load() {
+let requestId = 0
+async function load(change?: { serviceId: string; locked: boolean }) {
+  const id = ++requestId
+  const url = session.profile ? profileUrl(session.profile, '/mirror-service') : '/api/le/mirror-service'
   loading.value = true
   error.value = ''
   try {
-    rotation.value = await api<MirrorServiceResponse>('GET', '/api/le/mirror-service')
+    const result = change
+      ? await api<MirrorServiceResponse>('PUT', url + '/lock', change)
+      : await api<MirrorServiceResponse>('GET', url)
+    if (id !== requestId) return
+    rotation.value = result
     if (selectedBuild.value !== 'all' && !rotation.value.builds.includes(selectedBuild.value)) selectedBuild.value = 'all'
     if (selectedSlot.value !== 'all' && !rotation.value.slots.includes(selectedSlot.value)) selectedSlot.value = 'all'
   } catch (e) {
-    error.value = (e as Error).message
+    if (id !== requestId) return
+    if (change) {
+      toast((e as Error).message, 'error')
+      await load() // The item may have rotated out while the page was open.
+    } else error.value = (e as Error).message
   } finally {
-    loading.value = false
+    if (id === requestId) loading.value = false
   }
+}
+
+watch(() => session.profile, () => {
+  rotation.value = null
+  lockedOnly.value = false
+  void load()
+})
+
+async function toggleLock(entry: MirrorServiceItem) {
+  if (!await requireProfile()) return
+  if (entry.retained && !confirm('This offer is from a past rotation. Unlocking it will remove it immediately. Continue?')) return
+  await load({ serviceId: entry.id, locked: !entry.locked })
 }
 
 /** The item as the game's Ctrl+C text: Path of Building imports it with "Create custom" / paste. */
@@ -169,6 +197,7 @@ function resetFilters() {
   selectedBuild.value = 'all'
   lowFeeOnly.value = false
   onlineOnly.value = false
+  lockedOnly.value = false
 }
 
 onMounted(() => {
@@ -200,11 +229,12 @@ onUnmounted(() => {
           Perfect 3.29.3 crafts and famous Standard items held by mirror shops. You pay the shop its <strong>fee</strong> and bring the
           <strong>Mirror of Kalandra</strong> that makes your copy; the copy is <strong>Mirrored</strong> and cannot be modified.
         </p>
+        <p class="ms-sub">Lock an item to keep it in your shop across rotations. Fees and shop availability can still change.</p>
       </div>
       <div v-if="rotation" class="ms-rates">
         <div>League Day <strong>{{ rotation.leagueDay }}</strong></div>
         <div>1 Mirror ≈ <strong>{{ mirrorInDiv.toLocaleString('en-US') }} Div</strong></div>
-        <button type="button" class="btn btn-small" :disabled="loading" @click="load">
+        <button type="button" class="btn btn-small" :disabled="loading" @click="load()">
           <Icon name="refresh" class="ms-btn-ico" /> Refresh
         </button>
       </div>
@@ -234,6 +264,7 @@ onUnmounted(() => {
         </select>
         <label class="ms-check"><input v-model="lowFeeOnly" type="checkbox"> Low fee (≤ {{ rotation.lowFeeDivines }} Div)</label>
         <label class="ms-check"><input v-model="onlineOnly" type="checkbox"> Online only</label>
+        <label class="ms-check"><input v-model="lockedOnly" type="checkbox"> <span>Locked only</span> ({{ lockedCount }})</label>
         <span class="ms-total">{{ shown.length }} {{ shown.length === 1 ? 'item' : 'items' }}</span>
       </div>
     </div>
@@ -246,12 +277,18 @@ onUnmounted(() => {
     </div>
 
     <div v-else class="ms-grid">
-      <article v-for="entry in shown" :key="entry.id" class="ms-card" :class="{ afk: entry.status === 'afk' }">
+      <article v-for="entry in shown" :key="entry.id" class="ms-card" :class="{ afk: entry.status === 'afk', locked: entry.locked }">
         <div class="ms-card-head">
           <span class="ms-build-line" :title="entry.build">{{ entry.title }}</span>
           <span class="ms-status" :class="entry.status">
             <i class="ms-dot" />{{ entry.status === 'online' ? 'Online now' : 'AFK' }}
           </span>
+          <button type="button" class="btn btn-small ms-lock" :aria-pressed="entry.locked"
+            :disabled="loading || busyId === entry.id" :title="entry.locked ? 'Unlock item' : 'Keep this item across rotations'"
+            @click="toggleLock(entry)">
+            <Icon :name="entry.locked ? 'lock' : 'unlock'" class="ms-btn-ico" />
+            {{ entry.locked ? 'Unlock' : 'Lock' }}
+          </button>
         </div>
 
         <div class="ms-card-item show-sockets">
@@ -352,10 +389,13 @@ onUnmounted(() => {
   background: var(--row-a); border: 1px solid #3a2f1d; box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.45);
 }
 .ms-card:hover { border-color: #7c6233; }
+.ms-card.locked { border-color: #b48a3e; }
+.ms-lock { flex-shrink: 0; white-space: nowrap; }
+.ms-lock[aria-pressed="true"] { color: #f7e4b4; border-color: #b48a3e; background: var(--brown-bg); }
 .ms-card.afk { opacity: 0.6; }
 .ms-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ms-build-line { font-family: var(--font-caps); font-size: 14px; color: #9db7c9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ms-status { display: flex; align-items: center; gap: 5px; font-size: 11px; white-space: nowrap; }
+.ms-status { display: flex; align-items: center; gap: 5px; font-size: 11px; white-space: nowrap; margin-left: auto; }
 .ms-status.online { color: #7fbf6a; }
 .ms-status.afk { color: #c9a45a; }
 .ms-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }

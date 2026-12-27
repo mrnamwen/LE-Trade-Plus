@@ -88,6 +88,9 @@ const HOUR_MS = 3_600_000
 
 export interface MirrorListing {
   id: string
+  locked: boolean
+  /** Unlocking a listing from an earlier rotation removes that exact offer. */
+  retained: boolean
   templateId: string
   title: string
   build: string
@@ -293,13 +296,19 @@ export class MirrorService {
   private cachedKey = ''
   private cachedItems: MirrorListing[] = []
   private readonly byId = new Map<string, MirrorListing>()
+  private readonly templates = new Map([...mirrorServiceTable.templates, ...standardMirrors].map(t => [t.id, t]))
 
-  constructor(db: DatabaseSync, market: Market, bridge: InventoryBridge, rates: RateSource) {
+  constructor(db: DatabaseSync, market: Market, bridge: InventoryBridge, rates: RateSource,
+    private readonly lockOwner: (profile: string) => string = profile => profile.toLowerCase()) {
     this.db = db
     this.market = market
     this.bridge = bridge
     this.rates = rates
     db.exec(`CREATE TABLE IF NOT EXISTS mirror_copies (id TEXT PRIMARY KEY, count INTEGER NOT NULL)`)
+    db.exec(`CREATE TABLE IF NOT EXISTS mirror_locks (
+      seed INTEGER NOT NULL, owner TEXT NOT NULL, template_id TEXT NOT NULL, listing_id TEXT NOT NULL,
+      PRIMARY KEY (seed, owner, template_id)
+    )`)
   }
 
   private rotationWindow(now: number): { rotationId: number; startedAt: number; nextRotationAt: number; rotationMs: number } {
@@ -328,14 +337,29 @@ export class MirrorService {
     return next
   }
 
-  /** Builds or returns the current rotation's mirror service listings. */
-  current(now = Date.now()): MirrorRotationView {
+  setLocked(profile: string, serviceId: string, locked: boolean, now = Date.now()): MirrorRotationView {
+    if (!profile || typeof serviceId !== 'string' || !serviceId || typeof locked !== 'boolean')
+      throw new MarketError('expected a mirror service item and a lock state', 400)
+    const listing = this.get(serviceId, now, profile)
+    if (!listing) throw new MarketError('mirror service item has rotated out or does not exist', 404)
+    if (listing.locked !== locked) {
+      const args = [this.market.leagueSeed, this.lockOwner(profile), listing.templateId, listing.id] as const
+      if (locked) this.db.prepare('INSERT INTO mirror_locks (seed, owner, template_id, listing_id) VALUES (?, ?, ?, ?)').run(...args)
+      else this.db.prepare('DELETE FROM mirror_locks WHERE seed = ? AND owner = ? AND template_id = ? AND listing_id = ?').run(...args)
+      this.cachedKey = ''
+    }
+    return this.current(now, profile)
+  }
+
+  /** Builds or returns the current rotation plus this player's retained listings. */
+  current(now = Date.now(), profile = ''): MirrorRotationView {
     const { rotationId, startedAt, nextRotationAt } = this.rotationWindow(now)
     const leagueDay = Math.max(1, Math.floor(this.market.leagueDayAt(now)))
     const mirrorChaos = Math.max(1, Math.round(this.rates.chaosPer('mirror')))
     const divineChaos = Math.max(1, Math.round(this.rates.chaosPer('divine')))
     const seed = this.market.leagueSeed
-    const key = `${seed}:${rotationId}`
+    const ownerKey = profile ? this.lockOwner(profile) : ''
+    const key = `${seed}:${rotationId}:${ownerKey}`
 
     if (this.cachedKey !== key) {
       const rng = new Rng((seed ^ Math.imul(rotationId, 0x9e3779b1)) >>> 0)
@@ -344,10 +368,24 @@ export class MirrorService {
         ...shuffled(rng, mirrorServiceTable.templates).slice(0, mirrorServiceTable.itemsPerRotation),
         ...shuffled(rng, standardMirrors).slice(0, mirrorServiceTable.standardPerRotation),
       ]
+      // Draw the same stock for everyone. The original listing ID seeds the item, shop and owner.
+      // If its template comes around again, show the locked version only once.
+      const stock = new Map(chosen.map(t => [t.id, t]))
+      const locks = new Map<string, string>()
+      if (ownerKey) {
+        const rows = this.db.prepare('SELECT template_id, listing_id FROM mirror_locks WHERE seed = ? AND owner = ?').all(seed, ownerKey)
+        for (const row of rows) {
+          const tpl = this.templates.get(String(row.template_id))
+          if (!tpl) continue
+          stock.set(tpl.id, tpl)
+          locks.set(tpl.id, String(row.listing_id))
+        }
+      }
       this.cachedItems = []
       this.byId.clear()
-      for (const tpl of chosen) {
-        const id = `ms:${rotationId}:${tpl.id}`
+      for (const tpl of stock.values()) {
+        const currentId = `ms:${rotationId}:${tpl.id}`
+        const id = locks.get(tpl.id) ?? currentId
         const itemRng = new Rng((seed ^ hashStr(id)) >>> 0)
         const shop = mirrorServiceTable.shops[itemRng.int(0, mirrorServiceTable.shops.length - 1)]
         const owner = shop.owners[itemRng.int(0, shop.owners.length - 1)] ?? shop.crafter
@@ -355,6 +393,8 @@ export class MirrorService {
         const feeDivines = this.feeOf(tpl, leagueDay, shop.feeFactor)
         const listing: MirrorListing = {
           id,
+          locked: locks.has(tpl.id),
+          retained: id !== currentId,
           templateId: tpl.id,
           title: 'item' in tpl ? `Standard ${item.baseType}` : tpl.title,
           build: 'item' in tpl ? 'Standard' : tpl.build,
@@ -376,7 +416,7 @@ export class MirrorService {
     } else {
       // Keep dynamic league-day fee & exchange-rate totals fresh within the same rotation.
       for (const l of this.cachedItems) {
-        const tpl = mirrorServiceTable.templates.find(t => t.id === l.templateId) ?? standardMirrors.find(t => t.id === l.templateId)
+        const tpl = this.templates.get(l.templateId)
         if (tpl) l.feeDivines = this.feeOf(tpl, leagueDay, shopById.get(l.shopId)?.feeFactor ?? 1)
         l.totalChaos = mirrorChaos + l.feeDivines * divineChaos
         l.status = this.statusOf(l.shopId, now)
@@ -407,8 +447,8 @@ export class MirrorService {
     return roll < (mirrorServiceTable.afkChance ?? 0) ? 'afk' : 'online'
   }
 
-  get(serviceId: string, now = Date.now()): MirrorListing | undefined {
-    this.current(now)
+  get(serviceId: string, now = Date.now(), profile = ''): MirrorListing | undefined {
+    this.current(now, profile)
     return this.byId.get(serviceId)
   }
 
@@ -431,7 +471,7 @@ export class MirrorService {
    *  As in game (Faustus takes both orbs): the Mirror itself is required, Divines or Chaos cannot stand in for it, and the
    *  fee is never paid by breaking a further Mirror into chaos. */
   mirrorCopy(profile: string, serviceId: string, now = Date.now()): { listing: MirrorListing; copy: Item; copiesMirrored: number } {
-    const listing = this.get(serviceId, now)
+    const listing = this.get(serviceId, now, profile)
     if (!listing) throw new MarketError('mirror service item has rotated out or does not exist', 404)
     if (listing.status === 'afk') throw new MarketError(`${listing.shop} is AFK: try again after the full hour`, 409)
     const before = this.bridge.getWallet(profile)
@@ -449,20 +489,26 @@ export class MirrorService {
   }
 
   /** LocalExile Faustus Merchant Window for a Mirror Shop crafter: shows the Mirrored copies at 1 Mirror + Fee Divines. */
-  merchantWindow(crafter: string, now = Date.now()): {
+  merchantWindow(crafter: string, now = Date.now(), buyer = ''): {
     owner: string
     tabs: { name: string; items: { offerId: string; name: string; x: number; y: number; price: { amount: number; currency: string }; prices: { amount: number; currency: string }[]; spec: ReturnType<typeof toGiveSpec> }[] }[]
   } | null {
-    const rot = this.current(now)
+    const rot = this.current(now, buyer)
     const mine = rot.items.filter(l => l.crafter.toLowerCase() === crafter.toLowerCase() && l.status === 'online')
     if (!mine.length) return null
-    const items: { offerId: string; name: string; x: number; y: number; price: { amount: number; currency: string }; prices: { amount: number; currency: string }[]; spec: ReturnType<typeof toGiveSpec> }[] = []
+    let items: { offerId: string; name: string; x: number; y: number; price: { amount: number; currency: string }; prices: { amount: number; currency: string }[]; spec: ReturnType<typeof toGiveSpec> }[] = []
+    const name = `Mirror Service (${mine[0].shop})`
+    const tabs = [{ name, items }]
     let x = 0, y = 0, rowH = 0
     for (const l of mine) {
       const copy = this.makeMirroredCopy(l)
       const w = copy.w || 1, h = copy.h || 1
       if (x + w > 12) { x = 0; y += Math.max(1, rowH); rowH = 0 }
-      if (y + h > 12) break
+      if (y + h > 12) {
+        items = []
+        tabs.push({ name: `${name} ${tabs.length + 1}`, items })
+        x = y = rowH = 0
+      }
       items.push({
         offerId: l.id,
         name: `${copy.name} ${copy.baseType}`,
@@ -478,16 +524,12 @@ export class MirrorService {
       x += w
       if (h > rowH) rowH = h
     }
-    if (!items.length) return null
-    return {
-      owner: mine[0].crafter,
-      tabs: [{ name: `Mirror Service (${mine[0].shop})`, items }],
-    }
+    return { owner: mine[0].crafter, tabs }
   }
 
   /** Called by LocalExile bridge when a player completes a Mirror Service purchase at Faustus in game. */
-  completeInGame(serviceId: string, now = Date.now()): MirrorListing | null {
-    const listing = this.get(serviceId, now)
+  completeInGame(serviceId: string, now = Date.now(), buyer = ''): MirrorListing | null {
+    const listing = this.get(serviceId, now, buyer)
     if (!listing) return null
     this.bumpCopies(listing.id)
     return listing

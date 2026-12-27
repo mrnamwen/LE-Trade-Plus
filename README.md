@@ -20,7 +20,7 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.6.2 |
+| **Release** | 0.6.3 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
 | **Optional** | LECE (LocalExile Client Extender `>=1.9.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D), price menu (F8), Live Search toasts/audio, and Merchant/Stash toolbars |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
@@ -48,6 +48,12 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.6.3
+
+- **Mirror Service** now lets you lock an offer across rotations and restarts. Select **Locked only** to find it again. Faustus opens additional tabs when your saved offers fill a shop.
+- **Autoprice** now uses a [configurable estimate](#estimating-uniques-without-price-history) for race rewards such as Demigod's Stride when there is no league price or price floor. The starting estimate is two Mirrors. Reprice existing listings to apply the change.
+- Autoprice switches to Divines or Chaos when rounding to whole Mirrors would change the value by more than 5%.
 
 ## What's new in 0.6.2
 
@@ -102,6 +108,10 @@ setting "Turn off the client's Trade Market rate limit" off and start the game o
 - **Services:** rent bots, hand in items or bulk currency to Wanted requests, take crafting jobs with a deadline,
   and kill bosses for clients (bring your own key).
 - **Mirror Service:** mirror-tier rares from simulated mirror shops, with fee, filters and "Copy for PoB".
+  Every four hours, shops draw 12 crafts from 20 templates and 12 items from 848 imported Standard listings.
+  Choose **Lock** to keep an exact offer across rotations and restarts. **Locked only** shows your picks.
+  Locks are saved per league and LocalExile account (per profile in simulated mode). Fees and AFK status still
+  change. Unlocking a past offer removes it immediately, while current stock stays until the next rotation.
 - **Shop:** buy Normal, Premium, Quad and Merchant Stash Tabs for in-game currency.
 - **Selling:** your own listings sell within a session: minutes at a fair price, hours when overpriced.
 
@@ -118,6 +128,21 @@ setting "Turn off the client's Trade Market rate limit" off and start the game o
 - **Price check (Ctrl+D)** over an item: Fair Value, mods as filters, cheapest offers, price trend beside the mouse. Ctrl+Alt+D keeps it open.
 - **Autoprice** as the first entry of Set Item Price (active from the next game start).
 - **Price menu (F8):** price factors per item class or item, with a Rebuild market button.
+
+### Estimating uniques without price history
+
+When a unique has no league price or configured price floor, LE.trade checks whether the game's normal artwork
+is a race reward. These prizes start at an estimated two Mirrors at the current league day's rate. Item rolls
+and league modifiers can move the final price. Ordinary uniques keep their drop-weight estimate, even if an
+alternate-art copy was a race prize.
+
+To tune the estimate, edit `unpricedUnique` in the installed mod's `server/data/valuation.json` and restart the
+server. Set `raceRewardMirrors` to the number of Mirrors for a typical prize, or to `0` to use drop weights for
+all unpriced uniques. The weight calculation uses `baseChaos`, `weightExponent` and `missingWeight`, with the
+existing `unpricedUniqueCapChaos` limit applied before phase scaling.
+
+Autoprice uses whole Mirrors only when rounding changes the price by at most 5%. Otherwise it tries Divines
+and then Chaos. Existing price notes stay in place until you reprice them.
 
 ## Commands
 

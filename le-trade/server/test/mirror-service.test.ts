@@ -70,6 +70,92 @@ test('mirror service rotates deterministically every rotationHours and scales fe
   assert.equal(r0a.nextRotationAt - r0a.startedAt, mirrorServiceTable.rotationHours * hour)
 })
 
+test('locks retain exact crafts and Standard offers across rotations and restarts for their owner only', () => {
+  const { db, market, bridge, rates, ms } = setup()
+  const now = 1_760_000_000_000
+  const start = ms.current(now)
+  const next = start.nextRotationAt
+  const stock = ms.current(next).items
+  const returns = start.items.find(i => i.build !== 'Standard' && stock.some(s => s.templateId === i.templateId))!
+  const extra = start.items.find(i => i.build === 'Standard' && !stock.some(s => s.templateId === i.templateId))!
+  assert.throws(() => ms.setLocked('Exile', 'ms:0:fake', true, now), /rotated out/)
+  for (const offer of [returns, extra]) {
+    ms.setLocked('Exile', offer.id, true, now)
+    const again = ms.setLocked('Exile', offer.id, true, now)
+    assert.equal(again.items.length, start.items.length)
+    assert.equal(again.items.find(i => i.id === offer.id)?.retained, false)
+  }
+  const reopened = new MirrorService(db, market, bridge, rates)
+  const items = reopened.current(next, 'exile').items
+  assert.equal(items.length, stock.length + 1)
+  assert.equal(new Set(items.map(i => i.templateId)).size, items.length)
+  for (const offer of [returns, extra]) {
+    const saved = items.find(i => i.id === offer.id)!
+    assert.ok(saved.locked && saved.retained)
+    assert.deepEqual(saved.item, offer.item)
+    assert.equal(saved.owner, offer.owner)
+    assert.equal(saved.crafter, offer.crafter)
+  }
+  assert.deepEqual(reopened.current(next, 'Other').items, stock)
+  assert.deepEqual(reopened.current(next).items, stock)
+  assert.throws(() => reopened.setLocked('Other', extra.id, true, next), /rotated out/)
+  reopened.setLocked('Exile', extra.id, false, next)
+  assert.equal(reopened.get(extra.id, next, 'Exile'), undefined)
+  assert.deepEqual(reopened.setLocked('Exile', returns.id, false, next).items, stock)
+  const fresh = stock.find(i => i.templateId === returns.templateId)!
+  reopened.setLocked('Exile', fresh.id, true, next)
+  assert.throws(() => reopened.setLocked('Exile', returns.id, false, next), /rotated out/)
+  assert.equal(reopened.get(fresh.id, next, 'Exile')?.locked, true)
+  assert.deepEqual(reopened.setLocked('Exile', fresh.id, false, next).items, stock)
+})
+
+test('retained offers use current fees and AFK status, and can be copied directly or via Faustus', () => {
+  const { db, market, bridge, rates } = setup()
+  const ms = new MirrorService(db, market, bridge, rates, p => p === 'Character' ? 'Account' : p)
+  const now = 1_760_000_000_000
+  market.setDay(1, false)
+  const start = ms.current(now)
+  const offer = start.items.find(i => i.build !== 'Standard' && i.shopId !== 'kingsmarch-guild')!
+  ms.setLocked('Account', offer.id, true, now)
+  market.setDay(70, false)
+  const hour = 3_600_000
+  const times = Array.from({ length: 240 }, (_, i) => start.nextRotationAt + i * hour)
+  const afk = times.find(t => ms.statusOf(offer.shopId, t) === 'afk')!
+  assert.ok(afk)
+  assert.equal(ms.merchantWindow(offer.crafter, afk, 'Character'), null)
+  assert.throws(() => ms.mirrorCopy('Character', offer.id, afk), /AFK/)
+  const online = times.find(t => t > afk && ms.statusOf(offer.shopId, t) === 'online')!
+  assert.ok(online)
+  const saved = ms.get(offer.id, online, 'Character')!
+  assert.ok(saved.feeDivines > offer.feeDivines)
+  const win = ms.merchantWindow(offer.crafter, online, 'Character')!
+  assert.ok(win.tabs.some(tab => tab.items.some(i => i.offerId === offer.id)))
+  assert.equal(ms.completeInGame(offer.id, online, 'Other'), null)
+  assert.equal(ms.completeInGame(offer.id, online, 'Character')?.copiesMirrored, 1)
+  bridge.ensureProfile('Character')
+  bridge.setWallet('Character', { mirror: 1, divine: saved.feeDivines, chaos: 0 })
+  const result = ms.mirrorCopy('Character', offer.id, online)
+  assert.equal(result.copiesMirrored, 2)
+  assert.deepEqual(result.copy.mods, offer.item.mods)
+  assert.equal(ms.get(offer.id, online, 'Account')?.locked, true)
+  market.newLeague(2026)
+  assert.equal(ms.get(offer.id, online, 'Character'), undefined)
+})
+
+test('Faustus opens extra tabs instead of dropping stock when many items are available', () => {
+  const { ms } = setup()
+  const count = mirrorServiceTable.standardPerRotation
+  try {
+    mirrorServiceTable.standardPerRotation = standardMirrors.length
+    const now = 1_760_000_000_000
+    const stock = ms.current(now).items
+    const seller = stock.find(i => i.status === 'online')!.crafter
+    const tabs = ms.merchantWindow(seller, now)!.tabs
+    assert.ok(tabs.length > 1)
+    assert.deepEqual(tabs.flatMap(t => t.items.map(i => i.offerId)), stock.filter(i => i.crafter === seller).map(i => i.id))
+  } finally { mirrorServiceTable.standardPerRotation = count }
+})
+
 test('simulated mirror service charges 1 Mirror + fee, delivers a Mirrored copy, and keeps master available', () => {
   const { bridge, ms } = setup()
   const now = 1_760_000_000_000

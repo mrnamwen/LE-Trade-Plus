@@ -13,7 +13,7 @@ import { catalogMods, catalogUniques, uniqueByName } from './catalog.ts'
 import type { Item, Phase } from './types.ts'
 import { curation, valueWithReasons } from './reasons.ts'
 import { estimateCostToRecreate, linkAddonChaos } from './valuation-c2r.ts'
-import { divineChaosAt } from './rates.ts'
+import { divineChaosAt, mirrorChaosAt } from './rates.ts'
 import { timelessValue } from './timeless.ts'
 import { uniqueUsePremium } from './usage.ts'
 import { adjustFactor } from './price-adjust.ts'
@@ -173,10 +173,16 @@ function baseFairValue(item: Item, phase: Phase): number {
     const floor = r?.[0] != null ? r[0] * divChaos : 0
     const ceil = r?.[1] != null ? r[1] * divChaos : Infinity
     if (ninjaPrice != null || floor) return Math.max(V.minPriceChaos, Math.round(Math.min(ceil, Math.max(ninjaPrice ?? 0, floor))))
-    // Not on poe.ninja: estimate from rarity (drop weight); encounter-only uniques count as rare.
-    const w = uniqueByName.get(item.name)?.weight ?? 0.02
-    // Kept low: an unpriced unique has no proven demand (unpricedUniqueCapChaos, before the phase scale).
-    return Math.max(V.minPriceChaos, Math.round(Math.min(X.unpricedUniqueCapChaos ?? 300, 1.5 / Math.pow(w, 1.1)) * phase.priceScale))
+    // Race prizes have no ordinary drop pool. Their disenchant weights say little about collector demand.
+    const unique = uniqueByName.get(item.name)
+    const estimate = V.unpricedUnique
+    const mirrors = estimate?.raceRewardMirrors ?? 0
+    if (unique?.raceReward && unique.base === item.baseType && mirrors > 0 && Number.isFinite(mirrors)) {
+      return Math.max(V.minPriceChaos, Math.round(mirrors * mirrorChaosAt(phase.leagueDay)))
+    }
+    const weight = unique?.weight ?? estimate?.missingWeight ?? 0.02
+    const chaos = (estimate?.baseChaos ?? 1.5) / Math.pow(weight, estimate?.weightExponent ?? 1.1)
+    return Math.max(V.minPriceChaos, Math.round(Math.min(V.unpricedUniqueCapChaos ?? 300, chaos) * phase.priceScale))
   }
   if (item.slot === 'unique') return V.minPriceChaos
   // Normal, magic and rare items (crafting bases, jewels, flasks, clusters included): Cost-to-Recreate.

@@ -9,6 +9,13 @@ const load = <T>(file: string): T => JSON.parse(readFileSync(join(dataDir, file)
 
 export interface ValuationTable {
   minPriceChaos: number
+  unpricedUniqueCapChaos: number
+  unpricedUnique?: {
+    raceRewardMirrors: number
+    baseChaos: number
+    weightExponent: number
+    missingWeight: number
+  }
   /** Cost-to-Recreate settings (valuation-c2r.ts). */
   c2r?: {
     /** Craft steps LocalExile can do (true) or not yet (false). */

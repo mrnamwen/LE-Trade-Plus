@@ -14,6 +14,12 @@ interface LiveEconomyRates { Current?: string; current?: string; Leagues?: Recor
 
 const DIVINE_ID = currencyTable.currencies.find(c => c.id === 'divine')?.metadata ?? 'Metadata/Items/Currency/CurrencyModValues'
 const DIVINE_FALLBACK = currencyTable.currencies.find(c => c.id === 'divine')?.fallbackChaos ?? 180
+const mirror = currencyTable.currencies.find(c => c.id === 'mirror')
+
+export function mirrorChaosAt(day: number, seed = league().seed): number {
+  return exchangeChaos(mirror?.metadata ?? 'Metadata/Items/Currency/CurrencyDuplicate', day, seed)
+    ?? seriesAt(ninja?.currency.mirror, day) ?? mirror?.fallbackChaos ?? 60_000
+}
 
 /** Single Divine price source at a league day: Faustus exchange (with launchPremium and league roll), else poe.ninja. */
 export function divineChaosAt(day: number, seed = league().seed): number {

@@ -19,7 +19,7 @@ import type { BridgeClient } from '../domain/localexile.ts'
 import { buildRates } from '../domain/faustus.ts'
 import { league } from '../domain/league.ts'
 import { listingsOf, priceCheck, PriceCheckError } from '../domain/price-check.ts'
-import type { MirrorService } from '../domain/mirror-service.ts'
+import type { MirrorRotationView, MirrorService } from '../domain/mirror-service.ts'
 import { catalogBases, catalogUniques } from '../domain/catalog.ts'
 import { catalogGems } from '../domain/gems.ts'
 import { miscData } from '../domain/misc.ts'
@@ -235,7 +235,7 @@ export function registerLeApi(app: FastifyInstance, market: Market, bridge: Inve
   // releases an offer around the native purchase.
   app.get<{ Params: { character: string }; Querystring: { buyer?: string } }>('/api/le/game/merchant/:character', async (req, reply) => {
     const w = market.merchantWindow(req.params.character, Date.now(), req.query.buyer ?? '')
-      ?? mirrorService?.merchantWindow(req.params.character)
+      ?? mirrorService?.merchantWindow(req.params.character, Date.now(), req.query.buyer)
       ?? null
     return w ?? reply.code(404).send({ error: 'no such merchant (or nothing left to sell)' })
   })
@@ -268,7 +268,7 @@ export function registerLeApi(app: FastifyInstance, market: Market, bridge: Inve
   app.post<{ Body: { offerId: string; buyer: string } }>('/api/le/game/complete', async (req, reply) => {
     try {
       if (mirrorService && req.body.offerId.startsWith('ms:')) {
-        const ms = mirrorService.completeInGame(req.body.offerId)
+        const ms = mirrorService.completeInGame(req.body.offerId, Date.now(), req.body.buyer)
         if (!ms) return reply.code(404).send({ error: 'mirror service offer no longer in rotation' })
         app.log.info(`mirror service copy: ${ms.item.name} ${ms.item.baseType} by ${req.body.buyer} from ${ms.shop} (1 Mirror + ${ms.feeDivines} Div)`)
         return { ok: true }
@@ -342,13 +342,13 @@ export function registerLeApi(app: FastifyInstance, market: Market, bridge: Inve
   })
 
   // ---- Mirror Service (Step 5: rotating perfect mirror-tier rares, 1 Mirror + shop fee in Divines) ----
-  app.get('/api/le/mirror-service', async (_req, reply) => {
-    if (!mirrorService) return reply.code(404).send({ error: 'mirror service not enabled' })
-    const rot = mirrorService.current()
+  function mirrorView(rot: MirrorRotationView) {
     return {
       ...rot,
       items: rot.items.map(l => ({
         id: l.id,
+        locked: l.locked,
+        retained: l.retained,
         templateId: l.templateId,
         title: l.title,
         build: l.build,
@@ -363,6 +363,25 @@ export function registerLeApi(app: FastifyInstance, market: Market, bridge: Inve
         item: itemJson(l.item, LEAGUE),
       })),
     }
+  }
+
+  app.get('/api/le/mirror-service', async (_req, reply) => {
+    if (!mirrorService) return reply.code(404).send({ error: 'mirror service not enabled' })
+    return mirrorView(mirrorService.current())
+  })
+
+  app.get<{ Params: { profile: string } }>('/api/le/profiles/:profile/mirror-service', async (req, reply) => {
+    const p = profileOf(req.params.profile, reply); if (!p) return
+    if (!mirrorService) return reply.code(404).send({ error: 'mirror service not enabled' })
+    return mirrorView(mirrorService.current(Date.now(), p))
+  })
+
+  app.put<{ Params: { profile: string }; Body: { serviceId: string; locked: boolean } }>('/api/le/profiles/:profile/mirror-service/lock', async (req, reply) => {
+    const p = profileOf(req.params.profile, reply); if (!p) return
+    if (!mirrorService) return reply.code(404).send({ error: 'mirror service not enabled' })
+    try {
+      return mirrorView(mirrorService.setLocked(p, req.body?.serviceId, req.body?.locked))
+    } catch (e) { return fail(reply, e) }
   })
 
   app.post<{ Params: { profile: string }; Body: { serviceId: string } }>('/api/le/profiles/:profile/mirror-service', async (req, reply) => {
@@ -384,7 +403,7 @@ export function registerLeApi(app: FastifyInstance, market: Market, bridge: Inve
     const p = profileOf(req.params.profile, reply); if (!p) return
     if (!mirrorService) return reply.code(404).send({ error: 'mirror service not enabled' })
     if (!mod) return reply.code(409).send({ error: 'not connected to the game' })
-    const listing = mirrorService.get(req.body?.serviceId ?? '')
+    const listing = mirrorService.get(req.body?.serviceId ?? '', Date.now(), p)
     if (!listing) return reply.code(404).send({ error: 'mirror service item has rotated out' })
     if (listing.status === 'afk') return reply.code(409).send({ error: `${listing.shop} is AFK: try again after the full hour` })
     const r = await mod.request<{ character?: string }>('travel', {
@@ -414,9 +433,8 @@ function travelTarget(o: Offer) {
     : { kind: 'market', owner: o.merchant?.character ?? '', offerId: o.id }
 }
 
-/** The Price Notes for Merchant Tab items priced "Autoprice", by item id: Fair Value in whole Mirrors from 1 Mirror, in
- *  whole Divines from 5 Divines; between 1 and 5 Divines whole Divines only when within 5% (as Market.toPrice), else
- *  Chaos (user, 2026-12-10); none below 1 chaos or for items LE.trade cannot read. */
+/** Merchant Tab price notes. Use whole Mirrors within 5% of Fair Value, then whole Divines (within 5% below
+ *  five Divines), then Chaos. Skip unreadable items and values below one Chaos. */
 export function autoPriceNotes(market: Pick<Market, 'fairValue' | 'toChaos'>, list: { itemId: number; item: GameItem }[], toItem = fromGameItem, factor = 1): Record<string, string> {
   return autoPriceNotesWithValues(market, list, toItem, factor).notes
 }
@@ -429,12 +447,17 @@ export function autoPriceNotesWithValues(market: Pick<Market, 'fairValue' | 'toC
     try { fair = market.fairValue(toItem(e.item, `auto:${e.itemId}`)) * factor }
     catch (err) { if (err instanceof GameItemError || err instanceof TypeError) continue; throw err }
     if (!(fair >= 1)) continue
-    const unit = (['mirror', 'divine'] as const).find(c => { const each = market.toChaos({ amount: 1, currency: c }); return each > 0 && fair >= each })
-    const each = unit ? market.toChaos({ amount: 1, currency: unit }) : 1
-    const whole = Math.max(1, Math.round(fair / each))
-    // 1-5 Div: 1.5 div stays 315c instead of jumping to 1 or 2 div
-    const exact = unit !== 'divine' || fair >= 5 * each || Math.abs(whole * each - fair) <= fair * PRICE_ROUNDING
-    notes[e.itemId] = unit && exact ? `~price ${whole} ${unit}` : `~price ${Math.round(fair)} chaos`
+    let note = `~price ${Math.round(fair)} chaos`
+    for (const currency of ['mirror', 'divine'] as const) {
+      const each = market.toChaos({ amount: 1, currency })
+      if (!(each > 0 && fair >= each)) continue
+      const whole = Math.round(fair / each)
+      if ((currency === 'divine' && fair >= 5 * each) || Math.abs(whole * each - fair) <= fair * PRICE_ROUNDING) {
+        note = `~price ${whole} ${currency}`
+        break
+      }
+    }
+    notes[e.itemId] = note
     values[e.itemId] = Math.round(fair * 10) / 10
   }
   return { notes, values }
