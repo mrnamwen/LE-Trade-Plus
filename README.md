@@ -20,7 +20,7 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.6.5 |
+| **Release** | 0.6.6 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
 | **Optional** | LECE (LocalExile Client Extender `>=1.9.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D), price menu (F8), Live Search toasts/audio, and Merchant/Stash toolbars |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
@@ -48,6 +48,10 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.6.6
+
+- **LocalExile `0.10.0-beta` Load Fix**: removed direct references to `Player.NpcDialogueRevision` (added after `v0.10.0-beta`), which caused `MissingFieldException: Field not found: 'Player.NpcDialogueRevision'` on `0.10.0-beta` when loading `0.6.5`. `OnNpcOptionPicked` now uses `Game.ClearNpcDialogueState(player)` (present in both `0.10.0-beta` and `main`). Release archives are built strictly against the `v0.10.0-beta` tag. Includes all fixes and features from `0.6.5`.
 
 ## What's new in 0.6.5
 

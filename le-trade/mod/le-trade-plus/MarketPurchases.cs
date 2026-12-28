@@ -239,14 +239,8 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
         var me = PlayerOf(player);
         if (isMarket && (!hasVisit || activeVisit is null || activeVisit.Kind != "market"))
         {
-            lock (player.Npcs)
-            {
-                player.NpcDialogueRevision++;
-                player.TalkingTo = 0;
-                player.InNpcTalk = false;
-                player.NpcWindowOpen = false;
-                player.NpcListReturn = null;
-            }
+            lock (player.Npcs) player.Shop = null;
+            global::Game.ClearNpcDialogueState(player);
             await me.Send(InstanceNpcs.Talk(0), "0x0084 close NPC dialogue (no market visit)");
             await me.Tell("LE.trade Market: pick an item on LE.trade and press \"Travel to Hideout\" to see its merchant here.");
             return false;
@@ -256,14 +250,8 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
         var visit = activeVisit!;
         var res = await Open(player, npcObject, npc, visit);
         if (res is OpenResult.Opened or OpenResult.Busy) return false;
-        lock (player.Npcs)
-        {
-            player.NpcDialogueRevision++;
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
-            player.NpcWindowOpen = false;
-            player.NpcListReturn = null;
-        }
+        lock (player.Npcs) player.Shop = null;
+        global::Game.ClearNpcDialogueState(player);
         await me.Send(InstanceNpcs.Talk(0), "0x0084 close NPC dialogue (no merchant items)");
         if (res == OpenResult.Retryable)
             await me.Tell("LE.trade Market is still starting up. Please try again in a moment.");
@@ -312,7 +300,6 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
                 player.NpcWindowOpen = true;
                 player.NpcListReturn = null;
                 player.NpcRewardOffer = null;
-                player.NpcDialogueRevision++;
             }
             // The target first: the client keeps it (0x008e with error 0, Ghidra case 0x20 → instance+0xc5d0) for the window
             // that opens next.

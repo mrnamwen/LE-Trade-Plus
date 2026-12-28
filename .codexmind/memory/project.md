@@ -6,23 +6,17 @@
 - **Mod Identity**:
   - ID: `le-trade-plus`
   - Display Name: `LE.trade Plus`
-  - Version: `0.6.5`
-  - Tag: `le-trade-plus-v0.6.5`
-  - ZIP: `le-trade-plus-0.6.5.zip` (both `le-trade-plus.dll` and `le-trade-plus.Client.dll` at ZIP root)
-  - Target LocalExile: `0.10.0-beta`
+  - Version: `0.6.6`
+  - Tag: `le-trade-plus-v0.6.6`
+  - ZIP: `le-trade-plus-0.6.6.zip` (both `le-trade-plus.dll` and `le-trade-plus.Client.dll` at ZIP root)
+  - Target LocalExile: `0.10.0-beta` (**always** build release ZIPs against a detached `LocalExile@v0.10.0-beta` worktree, never `main`)
   - LECE SDK: `>=1.9.0 <2.0.0` (built & verified against published `LocalExile.Client.Sdk.1.9.0.nupkg`)
-  - Release archive: `le-trade-plus-0.6.5.zip` (12,985,186 bytes, SHA-256 `0a17bfe5ead588bf55e3d56c0ccab7382088c682b1e7f94350a0361ed3fc5e81`)
+  - Release archive: `le-trade-plus-0.6.6.zip` (12,985,155 bytes, SHA-256 `696007b01a22a16be18e47351b85b4fc6c7b331d19de2066ef5b9c5e4cfed38b`)
   - Incompatible with: `le-trade-bridge`
   - Dependencies: `Game`, `Social`, `Bestiary`, `Blight`, `Breach`, `Expedition`, `Incursion`, `Mercenary`, `Sanctum`, `Ultimatum`
   - Data directory: `data/mods/le-trade-plus/` (one-time non-destructive copy from `data/mods/le-trade-bridge/` if no `le-trade.db` yet)
-- **Verification (0.6.5)**:
-  - `npm run typecheck`, `npm run build`, `npm run bundle -w server`: passed
-  - `beasts-and-fixes.test.ts`, `price-check.test.ts`, `maps.test.ts`, `tradeables-329.test.ts`: 19/19 passed
-  - `dotnet build` (`le-trade-plus` + `le-trade-client`, Release, LECE SDK 1.9.0): 0 warnings, 0 errors
-  - `dotnet run le-trade-client-test`: 35/35 passed (EN/RU/ZH `IsItemText`, overlays, SSE events)
-  - `le-trade-exchange-test`: 83,980 direct + 180 two-step passed
-  - `le-trade-server-test` + port-conflict exit `98` zero-WAL test: passed
-  - Live `SpecItems.Build` + `Item.Payload()` smoke test: 681/681 Valdo outcomes + legacy `MapKeyReliquary` + 51/51 red beasts passed
+- **Verification (0.6.6)**:
+  - `dotnet build` (`le-trade-plus` + `le-trade-client`, Release, `LocalExile@v0.10.0-beta`, LECE SDK 1.9.0): 0 warnings, 0 errors
   - `LocalExile/Archives` (`2cb219fd`) `discover.py check --local --zip`: passed
 - **Layout**: Collection layout (`mods.json` + `mods/le-trade-plus/`) so both Waypoint Community Browse (`LocalExile/Archives`) and custom repository Browse (`ModRepository.cs`) work.
 - **Localization**: PR #34 (`maoniufei/LE-Trade` `feat/i18n-zh-overlay`) merged; in-game C# bridge and LECE client Chinese strings gated behind `language` setting (`auto` / `en` / `zh`, default `auto` following `DatTables.ActiveLanguage`).
