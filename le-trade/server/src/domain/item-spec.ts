@@ -37,7 +37,7 @@ export interface GiveSpec {
   /** Real Valdo Map payload (ValdoMaps.cs parity). */
   valdo?: { reward: string; foil: number; areaId?: string; areaHash?: number }
   /** Real Mercenary Warrant payload (MercenaryModule parity). */
-  mercenary?: { buildHash: number; level: number; skillHashes?: number[]; flavourHash?: number }
+  mercenary?: { buildHash: number; level: number; seed?: number; firstNameHash?: number; secondNameHash?: number; skillHashes?: number[]; flavourHash?: number }
   /** Real itemised Bestiary beast payload (BestiaryItemise parity). */
   beast?: { capturableRow: number; varietyRow: number; varietyHash: number; level: number; red: boolean; name: string }
 }
@@ -85,6 +85,9 @@ export function toGiveSpec(item: Item): GiveSpec {
       mercenary: {
         buildHash: item.mercenary.buildHash,
         level: item.mercenary.level,
+        seed: seedOf(item.id),
+        ...(item.mercenary.firstNameHash ? { firstNameHash: item.mercenary.firstNameHash } : {}),
+        ...(item.mercenary.secondNameHash ? { secondNameHash: item.mercenary.secondNameHash } : {}),
         ...(item.mercenary.skillHashes?.length ? { skillHashes: item.mercenary.skillHashes } : {}),
         ...(item.mercenary.flavourHash ? { flavourHash: item.mercenary.flavourHash } : {}),
       },

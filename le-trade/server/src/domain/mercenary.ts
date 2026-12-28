@@ -41,10 +41,11 @@ export function mercenaryPriceChaos(meta: MercenaryMeta): number {
 }
 
 export function generateMercenaryWarrant(rng: Rng): Item | null {
-  if (!mercDb.builds.length) return null
+  const usable = mercDb.builds.filter(b => b.hash16 > 0 && b.skills.length > 0)
+  if (!usable.length) return null
   const wantInfamous = rng.next() < 0.25
-  const pool = mercDb.builds.filter(b => b.infamous === wantInfamous)
-  const build = (pool.length ? pool : mercDb.builds)[rng.int(0, (pool.length ? pool : mercDb.builds).length - 1)]
+  const pool = usable.filter(b => b.infamous === wantInfamous)
+  const build = (pool.length ? pool : usable)[rng.int(0, (pool.length ? pool : usable).length - 1)]
   const level = rng.int(75, 84)
   const eligible = build.skills
     .map(id => mercDb.skills[id])
@@ -95,12 +96,16 @@ export function generateMercenaryWarrant(rng: Rng): Item | null {
 }
 
 export function buildMercenaryFromGame(raw: {
-  buildHash?: number; className?: string; buildName?: string; level?: number; infamous?: boolean; skills?: string[]
+  buildHash?: number; className?: string; buildName?: string; level?: number; infamous?: boolean
+  firstNameHash?: number; secondNameHash?: number; flavourHash?: number; skills?: string[]; skillHashes?: number[]
 }): MercenaryMeta | null {
   if (!raw.buildHash && !raw.buildName) return null
   const build = (raw.buildHash ? buildByHash.get(raw.buildHash) : undefined)
     ?? mercDb.builds.find(b => b.name.toLowerCase() === (raw.buildName ?? '').toLowerCase())
   const skills = raw.skills ?? []
+  const skillHashes = raw.skillHashes?.length
+    ? raw.skillHashes.filter(h => Number.isInteger(h) && h > 0)
+    : skills.map(n => skillByName.get(n.toLowerCase())?.hash16 ?? 0).filter(h => h > 0)
   return {
     buildHash: build?.hash16 ?? raw.buildHash ?? 0,
     className: raw.className ?? (build ? mercenaryClassName(build.classRow) : 'Mercenary'),
@@ -109,7 +114,10 @@ export function buildMercenaryFromGame(raw: {
     infamous: raw.infamous ?? build?.infamous ?? false,
     firstName: 'Contract',
     secondName: 'Mercenary',
+    ...(raw.firstNameHash && raw.firstNameHash > 0 ? { firstNameHash: raw.firstNameHash } : {}),
+    ...(raw.secondNameHash && raw.secondNameHash > 0 ? { secondNameHash: raw.secondNameHash } : {}),
+    ...(raw.flavourHash && raw.flavourHash > 0 ? { flavourHash: raw.flavourHash } : {}),
     skills,
-    skillHashes: skills.map(n => skillByName.get(n.toLowerCase())?.hash16 ?? 0).filter(h => h > 0),
+    skillHashes,
   }
 }

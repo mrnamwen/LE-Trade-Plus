@@ -210,6 +210,8 @@ def extract_mercenary(cdb: sqlite3.Connection) -> dict:
         if not r["HASH16"] or not r["Name"]:
             continue
         pool = sorted({str(x) for x in (parse_json_list(r["Skills1"]) + parse_json_list(r["Skills2"]) + parse_json_list(r["Skills3"])) if str(x) in skills})
+        if not pool:
+            continue
         builds.append({
             "row": int(r["_row"]),
             "id": r["Id"] or "",

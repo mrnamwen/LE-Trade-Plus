@@ -28,7 +28,7 @@ export interface GameItem {
   /** Optional Valdo Map metadata exported by MerchantShops.Describe. */
   valdo?: { reward?: string; foil?: number; area?: string; areaHash?: number }
   /** Optional Mercenary Warrant metadata exported by MerchantShops.Describe. */
-  mercenary?: { buildHash?: number; className?: string; buildName?: string; level?: number; infamous?: boolean; skills?: string[] }
+  mercenary?: { buildHash?: number; className?: string; buildName?: string; level?: number; infamous?: boolean; firstNameHash?: number; secondNameHash?: number; flavourHash?: number; skills?: string[]; skillHashes?: number[] }
   /** Optional itemised Bestiary beast metadata exported by MerchantShops.Describe. */
   beast?: { capturableRow?: number; varietyRow?: number; varietyHash?: number; name?: string; level?: number; red?: boolean }
 }

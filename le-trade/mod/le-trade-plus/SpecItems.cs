@@ -292,15 +292,42 @@ static class SpecItems
             error = "MercenaryWarrant base not available in LocalExile data";
             return null;
         }
-        ushort buildHash = (ushort)((int?)mercSpec["buildHash"] ?? 0);
+        ushort buildHash = TryGetUInt(mercSpec["buildHash"], out uint bh) && bh is > 0 and <= ushort.MaxValue ? (ushort)bh : (ushort)0;
         byte level = (byte)Math.Clamp((int?)mercSpec["level"] ?? 83, 1, 84);
-        var build = GameServer.Modules.Mercenary.MercenaryTables.BuildByHash(buildHash)
-            ?? GameServer.Modules.Mercenary.MercenaryTables.Builds.FirstOrDefault();
-        if (build is null) { error = "no Mercenary builds loaded"; return null; }
-        var skills = GameServer.Modules.Mercenary.MercenaryTables.RollSkills(build, level, random);
-        uint firstHash = (uint)random.NextInt64(1, uint.MaxValue);
-        uint secondHash = (uint)random.NextInt64(1, uint.MaxValue);
-        ushort flavourHash = (ushort)((int?)mercSpec["flavourHash"] ?? 0);
+        var build = buildHash != 0 ? GameServer.Modules.Mercenary.MercenaryTables.BuildByHash(buildHash) : null;
+        if (build is null || build.WieldableItemClasses.Length == 0)
+            build = GameServer.Modules.Mercenary.MercenaryTables.Builds.FirstOrDefault(b => b.WieldableItemClasses.Length > 0)
+                ?? GameServer.Modules.Mercenary.MercenaryTables.Builds.FirstOrDefault();
+        if (build is null || build.Hash16 == 0) { error = "no Mercenary builds loaded"; return null; }
+
+        var rng = mercSpec["seed"] is JsonValue seedVal && seedVal.TryGetValue<int>(out int seed) ? new Random(seed) : random;
+        var identity = GameServer.Modules.Mercenary.MercenaryTables.RollIdentity(build, level, rng);
+
+        // Client crashes at 0x14248000F (NULL Words* deref at +0x30) if FirstNameHash32 or SecondNameHash32 is not a valid Words.HASH32.
+        uint firstHash = TryGetUInt(mercSpec["firstNameHash"], out uint reqFirst)
+            && GameServer.Modules.Mercenary.MercenaryTables.WordTextOf(reqFirst) is not null
+            ? reqFirst : identity.FirstNameHash32;
+        uint secondHash = TryGetUInt(mercSpec["secondNameHash"], out uint reqSecond)
+            && GameServer.Modules.Mercenary.MercenaryTables.WordTextOf(reqSecond) is not null
+            ? reqSecond : identity.SecondNameHash32;
+        ushort flavourHash = TryGetUInt(mercSpec["flavourHash"], out uint reqFlavour)
+            && reqFlavour is > 0 and <= ushort.MaxValue
+            && GameServer.Modules.Mercenary.MercenaryTables.FlavourByHash((ushort)reqFlavour) is not null
+            ? (ushort)reqFlavour : identity.FlavourHash16;
+
+        if (firstHash == 0 || secondHash == 0 || flavourHash == 0)
+        {
+            error = "Mercenary name/flavour tables not loaded in LocalExile data";
+            return null;
+        }
+
+        var skills = ResolveMercenarySkills(mercSpec["skillHashes"] as JsonArray, identity.Skills, level, rng);
+        if (skills.Count == 0)
+        {
+            error = $"no Mercenary skills available for build \"{build.Name}\"";
+            return null;
+        }
+
         var baseRec = GameServer.Modules.Mercenary.MercenaryWire.BaseRecord(build.Hash16, level, firstHash, secondHash, flavourHash, skills);
         return ItemCatalog.Create(warrantType) with
         {
@@ -308,6 +335,60 @@ static class SpecItems
             Identified = true,
             MercenaryContract = new MercenaryContractData(baseRec),
         };
+    }
+
+    static bool TryGetUInt(JsonNode? node, out uint value)
+    {
+        value = 0;
+        if (node is not JsonValue jv) return false;
+        if (jv.TryGetValue<uint>(out uint u)) { value = u; return true; }
+        if (jv.TryGetValue<ushort>(out ushort us)) { value = us; return true; }
+        if (jv.TryGetValue<byte>(out byte b)) { value = b; return true; }
+        if (jv.TryGetValue<int>(out int i) && i >= 0) { value = (uint)i; return true; }
+        if (jv.TryGetValue<ulong>(out ulong ul) && ul <= uint.MaxValue) { value = (uint)ul; return true; }
+        if (jv.TryGetValue<long>(out long l) && l is >= 0 and <= uint.MaxValue) { value = (uint)l; return true; }
+        return false;
+    }
+
+    static List<GameServer.Modules.Mercenary.MercenaryTables.RolledSkill> ResolveMercenarySkills(
+        JsonArray? requestedHashes,
+        List<GameServer.Modules.Mercenary.MercenaryTables.RolledSkill> fallbackSkills,
+        byte level,
+        Random rng)
+    {
+        if (requestedHashes is not { Count: > 0 }) return fallbackSkills;
+        var byRow = fallbackSkills.ToDictionary(s => s.SkillRow);
+        var resolved = new List<GameServer.Modules.Mercenary.MercenaryTables.RolledSkill>();
+        var seenRows = new HashSet<int>();
+        foreach (var node in requestedHashes)
+        {
+            if (!TryGetUInt(node, out uint sh) || sh is 0 or > ushort.MaxValue) continue;
+            var skill = GameServer.Modules.Mercenary.MercenaryTables.SkillByHash((ushort)sh);
+            if (skill is null || skill.Hash16 == 0 || !seenRows.Add(skill.Row)) continue;
+            if (byRow.TryGetValue(skill.Row, out var existing))
+            {
+                resolved.Add(existing);
+                continue;
+            }
+            int want = GameServer.Modules.Mercenary.MercenaryTables.SupportCount(skill.SupportCountMode, level, rng);
+            var suppRows = new List<int>();
+            var suppHashes = new List<ushort>();
+            if (want > 0 && skill.PossibleSupports.Length > 0)
+            {
+                var usedFamilies = new HashSet<int>();
+                foreach (int suppRow in skill.PossibleSupports.OrderBy(_ => rng.Next()))
+                {
+                    if (suppRows.Count >= want) break;
+                    var supp = GameServer.Modules.Mercenary.MercenaryTables.SupportOf(suppRow);
+                    if (supp is null || supp.Hash16 == 0) continue;
+                    if (supp.SupportFamily is int fam && !usedFamilies.Add(fam)) continue;
+                    suppRows.Add(supp.Row);
+                    suppHashes.Add(supp.Hash16);
+                }
+            }
+            resolved.Add(new(skill.Row, skill.Hash16, suppRows, suppHashes));
+        }
+        return resolved.Count > 0 ? resolved : fallbackSkills;
     }
 
     /// <summary>Resolves a Valdo Map reward unique's <c>Words.HASH32</c> without signed int32 overflow.

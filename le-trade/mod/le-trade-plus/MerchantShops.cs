@@ -380,11 +380,13 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
             var clsObj = GameServer.Modules.Mercenary.MercenaryTables.Classes.FirstOrDefault(c => c.Row == wb.ClassRow);
             var skillTable = GameServer.Core.ClientTables.TableOrEmpty("MercenarySkills");
             var skillNames = new JsonArray();
+            var skillHashes = new JsonArray();
             foreach (var rs in wb.Skills)
             {
                 var sRow = skillTable.Row(rs.SkillRow);
                 string sName = sRow?.TextOrNull("Name") ?? $"Skill #{rs.SkillRow}";
                 skillNames.Add((JsonNode)sName);
+                if (rs.SkillHash16 != 0) skillHashes.Add((JsonNode)rs.SkillHash16);
             }
             result["mercenary"] = new JsonObject
             {
@@ -393,7 +395,11 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
                 ["className"] = clsObj?.Id ?? "Mercenary",
                 ["level"] = wb.Level,
                 ["infamous"] = build?.Infamous ?? false,
+                ["firstNameHash"] = wb.FirstNameHash32,
+                ["secondNameHash"] = wb.SecondNameHash32,
+                ["flavourHash"] = wb.FlavourHash16,
                 ["skills"] = skillNames,
+                ["skillHashes"] = skillHashes,
             };
         }
         if (type?.Id == GameServer.Modules.Bestiary.BestiaryItemise.ImprintedType)

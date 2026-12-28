@@ -35,6 +35,8 @@ export interface MercenaryMeta {
   infamous: boolean
   firstName: string
   secondName: string
+  firstNameHash?: number
+  secondNameHash?: number
   skills: string[]
   skillHashes?: number[]
   flavourHash?: number

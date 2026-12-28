@@ -20,7 +20,7 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.6.6 |
+| **Release** | 0.6.7 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
 | **Optional** | LECE (LocalExile Client Extender `>=1.9.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D), price menu (F8), Live Search toasts/audio, and Merchant/Stash toolbars |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
@@ -48,6 +48,10 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.6.7
+
+- **Mercenary Warrant In-Game Market Crash Fix**: fixed a native PoE `3.29.3d` client crash (`0xC0000005` at `exe_rva=0x248000F`, null `Words*` dereference at `+0x30`) when searching for Mercenary Warrants in the in-game Trade Market panel. `SpecItems.BuildMercenaryWarrant` now uses LocalExile's `MercenaryTables.RollIdentity` to guarantee wire-valid Wordlist 13/14 name hashes, `MercenaryFlavourText` hashes, and valid skills/supports, validates all spec-supplied hashes (automatically healing existing `le-trade.db` listings without a wipe), uses a deterministic per-listing seed so Market previews match Faustus purchases, preserves exact warrant identity hashes for player-listed warrants in `MerchantShops.Describe`, and excludes the unfinished empty-skill `Bladereach` build from `mercenary.json`.
 
 ## What's new in 0.6.6
 

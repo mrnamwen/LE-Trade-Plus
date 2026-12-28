@@ -81,21 +81,43 @@ describe('3.29 tradeables', () => {
   })
 
   it('generates, prices, and round-trips Mercenary Warrants', () => {
+    assert.ok(mercDb.builds.every(b => b.hash16 > 0 && b.skills.length > 0), 'mercenary.json must exclude unfinished builds with no skills')
     const rng = new Rng(5678)
+    for (let i = 0; i < 100; i++) {
+      const w = generateMercenaryWarrant(rng)!
+      assert.ok(w.mercenary)
+      assert.ok(w.mercenary!.buildHash > 0)
+      assert.ok((w.mercenary!.flavourHash ?? 0) > 0)
+      assert.ok(w.mercenary!.skills.length > 0)
+      assert.ok((w.mercenary!.skillHashes?.length ?? 0) > 0)
+      const spec = toGiveSpec(w)
+      assert.equal(spec.base, 'Metadata/Items/MapFragments/MercenaryWarrant')
+      assert.ok(spec.mercenary!.buildHash > 0)
+      assert.equal(typeof spec.mercenary!.seed, 'number')
+    }
     const w = generateMercenaryWarrant(rng)!
-    assert.ok(w.mercenary)
     const price = mercenaryPriceChaos(w.mercenary!)
     assert.ok(price >= 5)
-    const spec = toGiveSpec(w)
-    assert.equal(spec.base, 'Metadata/Items/MapFragments/MercenaryWarrant')
-    assert.ok(spec.mercenary!.buildHash > 0)
     const round = fromGameItem({
       base: 'Metadata/Items/MapFragments/MercenaryWarrant', baseName: 'Mercenary Warrant', name: w.name,
       rarity: 'rare', ilvl: w.ilvl, quality: 0, identified: true, corrupted: false, mirrored: false, split: false,
       synthesised: false, fractured: 0, stack: 1, influences: [], sockets: [], mods: [],
-      mercenary: { buildHash: w.mercenary!.buildHash, buildName: w.mercenary!.buildName, className: w.mercenary!.className, level: w.mercenary!.level, infamous: w.mercenary!.infamous, skills: w.mercenary!.skills },
+      mercenary: {
+        buildHash: w.mercenary!.buildHash, buildName: w.mercenary!.buildName, className: w.mercenary!.className,
+        level: w.mercenary!.level, infamous: w.mercenary!.infamous,
+        firstNameHash: 3123456789, secondNameHash: 2987654321, flavourHash: w.mercenary!.flavourHash,
+        skills: w.mercenary!.skills, skillHashes: w.mercenary!.skillHashes,
+      },
     }, 'merc-rt')
     assert.equal(round.category, 'mercenary')
+    assert.equal(round.mercenary?.firstNameHash, 3123456789)
+    assert.equal(round.mercenary?.secondNameHash, 2987654321)
+    assert.equal(round.mercenary?.flavourHash, w.mercenary!.flavourHash)
+    const roundSpec = toGiveSpec(round)
+    assert.equal(roundSpec.mercenary?.firstNameHash, 3123456789)
+    assert.equal(roundSpec.mercenary?.secondNameHash, 2987654321)
+    assert.equal(roundSpec.mercenary?.flavourHash, w.mercenary!.flavourHash)
+    assert.deepEqual(roundSpec.mercenary?.skillHashes, w.mercenary!.skillHashes)
   })
 
   it('gates Atlas Idols market generation via LE_IDOLS while always parsing/pricing player Idols', () => {
