@@ -38,6 +38,8 @@ export interface GiveSpec {
   valdo?: { reward: string; foil: number; areaId?: string; areaHash?: number }
   /** Real Mercenary Warrant payload (MercenaryModule parity). */
   mercenary?: { buildHash: number; level: number; skillHashes?: number[]; flavourHash?: number }
+  /** Real itemised Bestiary beast payload (BestiaryItemise parity). */
+  beast?: { capturableRow: number; varietyRow: number; varietyHash: number; level: number; red: boolean; name: string }
 }
 
 const words = JSON.parse(readFileSync(join(DATA_DIR, 'items', 'words.json'), 'utf8')) as { list: number; key: number; text: string }[]
@@ -85,6 +87,24 @@ export function toGiveSpec(item: Item): GiveSpec {
         level: item.mercenary.level,
         ...(item.mercenary.skillHashes?.length ? { skillHashes: item.mercenary.skillHashes } : {}),
         ...(item.mercenary.flavourHash ? { flavourHash: item.mercenary.flavourHash } : {}),
+      },
+    }
+  }
+  if (item.beast) {
+    return {
+      base: 'Metadata/Items/Currency/CurrencyItemisedCapturedMonster',
+      rarity: 'rare',
+      itemLevel: Math.max(1, Math.min(100, item.beast.level)),
+      quality: 0,
+      identified: true,
+      mods: [],
+      beast: {
+        capturableRow: item.beast.capturableRow,
+        varietyRow: item.beast.varietyRow,
+        varietyHash: item.beast.varietyHash,
+        level: item.beast.level,
+        red: item.beast.red,
+        name: item.beast.name,
       },
     }
   }

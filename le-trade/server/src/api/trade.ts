@@ -10,6 +10,7 @@ import type { Market } from '../domain/market.ts'
 import { Exchange } from '../domain/exchange.ts'
 import { ninja } from '../domain/ninja.ts'
 import { miscData, miscGroup } from '../domain/misc.ts'
+import { beastDb, BEAST_ORB_NAME } from '../domain/beasts.ts'
 import { uniqueMaps } from '../domain/maps.ts'
 import type { Item, Offer, Slot } from '../domain/types.ts'
 import { itemJson } from './item-json.ts'
@@ -51,6 +52,7 @@ const text = (v: string | { option: string } | undefined) => (typeof v === 'stri
 /** Item type search: a gem is searched by its base gem plus the transfigured discriminator ("alt_x"), as on the
  *  official site; everything else by base type. */
 function typeMatches(it: Item, type: string, disc: string | undefined): boolean {
+  if (it.beast) return it.name.toLowerCase() === type.toLowerCase() || it.baseType.toLowerCase() === type.toLowerCase()
   if (it.rarity !== 'gem') return it.baseType === type
   const g = gemByName.get(it.name)
   if (!g) return it.baseType === type
@@ -347,7 +349,7 @@ export const itemCategoryOptions: { id: string; text: string }[] = [
     { id: 'accessory', text: 'Any Accessory' }, { id: 'accessory.amulet', text: 'Amulet' }, { id: 'accessory.belt', text: 'Belt' },
     { id: 'accessory.ring', text: 'Ring' }, { id: 'accessory.trinket', text: 'Trinket' },
     { id: 'jewel', text: 'Any Jewel' }, { id: 'jewel.base', text: 'Base Jewel' }, { id: 'jewel.abyss', text: 'Abyss Jewel' }, { id: 'jewel.cluster', text: 'Cluster Jewel' },
-    { id: 'idol', text: 'Atlas Idol' }, { id: 'mercenary', text: 'Mercenary Warrant' },
+    { id: 'idol', text: 'Atlas Idol' }, { id: 'mercenary', text: 'Mercenary Warrant' }, { id: 'monster.beast', text: 'Captured Beast' },
     { id: 'flask', text: 'Any Flask' }, { id: 'tincture', text: 'Tincture' }, { id: 'map', text: 'Map' },
     { id: 'gem', text: 'Any Gem' }, { id: 'gem.activegem', text: 'Skill Gem' }, { id: 'gem.supportgem', text: 'Support Gem' },
     { id: 'gem.supportgemplus', text: 'Awakened Support Gem' },
@@ -391,7 +393,7 @@ export function registerTradeApi(app: FastifyInstance, market: Market, exchange:
   // Bases (catalog) and uniques (poe.ninja), grouped like the official list.
   const itemsResult = (() => {
     type Entry = { type: string; text?: string; name?: string; disc?: string; flags?: { unique: boolean } }
-    const LABELS: Record<string, string> = { corpse: 'Corpses', ember: 'Allflame Embers', incubator: 'Incubators', wombgift: 'Wombgifts', charm: 'Wildwood Charms', chart: 'Deepwater Charts', fragment: 'Map Fragments', memoryline: 'Memories', heistmission: 'Heist', logbook: 'Expedition Logbooks', sanctum: 'Sanctum', accessory: 'Accessories', armour: 'Armour', flask: 'Flasks', gem: 'Gems', jewel: 'Jewels', weapon: 'Weapons', tincture: 'Tinctures', map: 'Maps' }
+    const LABELS: Record<string, string> = { corpse: 'Corpses', ember: 'Allflame Embers', incubator: 'Incubators', wombgift: 'Wombgifts', charm: 'Wildwood Charms', chart: 'Deepwater Charts', fragment: 'Map Fragments', memoryline: 'Memories', heistmission: 'Heist', logbook: 'Expedition Logbooks', sanctum: 'Sanctum', accessory: 'Accessories', armour: 'Armour', flask: 'Flasks', gem: 'Gems', jewel: 'Jewels', weapon: 'Weapons', tincture: 'Tinctures', map: 'Maps', monster: 'Captured Beasts' }
     const groups = new Map<string, Entry[]>()
     const add = (cat: string, e: Entry) => {
       const id = cat.split('.')[0]
@@ -399,6 +401,8 @@ export function registerTradeApi(app: FastifyInstance, market: Market, exchange:
       groups.get(id)!.push(e)
     }
     for (const b of catalogBases) add(b.category, { type: b.name })
+    for (const b of beastDb.beasts) add('monster.beast', { type: b.name, text: b.name })
+    add('monster.beast', { type: BEAST_ORB_NAME, text: BEAST_ORB_NAME })
     for (const e of miscData.items) add(miscGroup(e.group)!.category, e.unique ? { name: e.unique, type: e.name, text: `${e.unique} ${e.name}`, flags: { unique: true } } : { type: e.name })
     // Gems: transfigured ones under their base gem with a discriminator, as on the official site.
     for (const u of uniqueMaps) add('map', { name: u.name, type: `Map (Tier ${Math.min(16, u.tier)})`, text: `${u.name} Map (Tier ${Math.min(16, u.tier)})`, flags: { unique: true } })

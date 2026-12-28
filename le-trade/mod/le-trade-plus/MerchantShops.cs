@@ -396,6 +396,37 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
                 ["skills"] = skillNames,
             };
         }
+        if (type?.Id == GameServer.Modules.Bestiary.BestiaryItemise.ImprintedType)
+        {
+            GameServer.Modules.Bestiary.BestiaryCaptures.Beast? beast = null;
+            if (item.ContentData?.GetValueOrDefault("Bestiary/Beast") is { Length: > 0 } beastJson)
+            {
+                try { beast = System.Text.Json.JsonSerializer.Deserialize<GameServer.Modules.Bestiary.BestiaryCaptures.Beast>(beastJson); }
+                catch (System.Text.Json.JsonException) { }
+            }
+            ushort varietyHash = item.CapturedVariety;
+            if (varietyHash == 0 && beast is not null)
+                varietyHash = GameServer.Modules.Bestiary.BestiaryRecipes.VarietyHash(beast.Variety);
+            string? beastName = null;
+            var mvTable = GameServer.Core.ClientTables.TableOrEmpty("MonsterVarieties");
+            if (beast is not null && mvTable.Row(beast.Variety) is { } mvByRow)
+                beastName = mvByRow.TextOrNull("Name");
+            if (string.IsNullOrEmpty(beastName) && varietyHash > 0)
+            {
+                var mvByHash = mvTable.FirstOrDefault(r => r.UIntOrNull("HASH16") == varietyHash);
+                if (mvByHash.Table is not null) beastName = mvByHash.TextOrNull("Name");
+            }
+            if (!string.IsNullOrEmpty(beastName)) result["name"] = beastName;
+            result["beast"] = new JsonObject
+            {
+                ["capturableRow"] = beast?.CapturableRow ?? -1,
+                ["varietyRow"] = beast?.Variety ?? 0,
+                ["varietyHash"] = varietyHash,
+                ["name"] = beastName ?? "Captured Beast",
+                ["level"] = beast?.Level ?? item.ItemLevel,
+                ["red"] = beast?.Red ?? true,
+            };
+        }
         return result;
     }
 }

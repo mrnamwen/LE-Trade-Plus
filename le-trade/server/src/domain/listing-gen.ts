@@ -15,6 +15,7 @@ import { generateGem } from './gems.ts'
 import { generateMap } from './maps.ts'
 import { generateMisc } from './misc.ts'
 import { generateMercenaryWarrant } from './mercenary.ts'
+import { generateBeast } from './beasts.ts'
 import { generateIdol, idolsMarketEnabled } from './idols.ts'
 import { addMovementSpeed, generateItem, generateUnique, maxSockets } from './generator.ts'
 import { applySpecials, floorDivines } from './specials.ts'
@@ -66,6 +67,7 @@ export function makeListing(rng: Rng, ctx: GenCtx, initial = false, forced?: Ite
     : rng.next() < (generation.mapShare ?? 0) ? generateMap(rng, phase)
     : rng.next() < (generation.miscShare ?? 0)
       ? (rng.next() < 0.04 ? generateMercenaryWarrant(rng)
+        : rng.next() < 0.14 ? generateBeast(rng, phase)
         : idolsMarketEnabled() && rng.next() < 0.12 ? generateIdol(rng)
         : generateMisc(rng, phase))
       : null

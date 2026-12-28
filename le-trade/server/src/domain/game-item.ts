@@ -7,6 +7,7 @@ import { gemByName, gemItem } from './gems.ts'
 import { miscEntry, miscItem } from './misc.ts'
 import { idolBaseById, idolBaseByName, idolModById } from './idols.ts'
 import { buildMercenaryFromGame, MERCENARY_WARRANT_BASE, MERCENARY_WARRANT_NAME } from './mercenary.ts'
+import { BEAST_ORB_BASE, BEAST_ORB_NAME, buildBeastFromGame } from './beasts.ts'
 import type { Item, ItemMod } from './types.ts'
 
 export interface GameMod { id: string; section: 'implicit' | 'explicit' | 'enchant' | 'scourge' | 'hidden'; values: number[] }
@@ -28,6 +29,8 @@ export interface GameItem {
   valdo?: { reward?: string; foil?: number; area?: string; areaHash?: number }
   /** Optional Mercenary Warrant metadata exported by MerchantShops.Describe. */
   mercenary?: { buildHash?: number; className?: string; buildName?: string; level?: number; infamous?: boolean; skills?: string[] }
+  /** Optional itemised Bestiary beast metadata exported by MerchantShops.Describe. */
+  beast?: { capturableRow?: number; varietyRow?: number; varietyHash?: number; name?: string; level?: number; red?: boolean }
 }
 
 export class GameItemError extends Error {}
@@ -53,6 +56,23 @@ export function fromGameItem(g: GameItem, id: string): Item {
         slot: 'map', category: 'mercenary', class: 'MercenaryWarrant', rarity: meta.infamous ? 'unique' : 'rare',
         ilvl: meta.level, w: 1, h: 1, meta: false, mercenary: meta, stats: {},
         mods: meta.skills.map((s, idx) => ({ id: `merc_skill_${idx}`, name: s, kind: 'prefix' as const, tier: 1, level: meta.level, values: [], lines: [{ text: `Skill: ${s}` }] })),
+      }
+    }
+  }
+  // Itemised Bestiary beasts (Imprinted Bestiary Orb).
+  if (g.base === BEAST_ORB_BASE || g.beast) {
+    const meta = buildBeastFromGame(g.beast ?? { name: g.name ?? undefined, level: g.ilvl })
+    if (meta) {
+      const lines: { text: string }[] = []
+      if (meta.family) lines.push({ text: `Family: ${meta.family}` })
+      if (meta.group) lines.push({ text: `Group: ${meta.group}` })
+      if (meta.genus) lines.push({ text: `Genus: ${meta.genus}` })
+      if (meta.recipe) lines.push({ text: meta.recipe })
+      return {
+        id, name: meta.name, baseType: BEAST_ORB_NAME,
+        slot: 'misc', category: 'monster.beast', class: 'Captured Beast', rarity: 'rare',
+        ilvl: meta.level, w: 1, h: 1, meta: false, beast: meta, stats: {},
+        mods: lines.map((l, idx) => ({ id: `beast_info_${idx}`, name: '', kind: 'prefix' as const, tier: 0, level: meta.level, values: [], lines: [l] })),
       }
     }
   }

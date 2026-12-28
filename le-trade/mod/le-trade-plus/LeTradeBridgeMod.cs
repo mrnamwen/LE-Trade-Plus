@@ -144,11 +144,49 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         }
     }
 
+    /// <summary>Stops any orphaned legacy <c>le-trade-bridge</c> Node server so it cannot hold the configured port
+    /// (<c>EADDRINUSE</c>) or leave SQLite WAL/SHM files open during migration or play.</summary>
+    static void StopLegacyBridgeServer(IModContext mod)
+    {
+        string state = Path.Combine(BridgePaths.LegacyRoot, "server.json");
+        if (!File.Exists(state)) return;
+        try
+        {
+            var json = JsonNode.Parse(File.ReadAllText(state));
+            int pid = (int?)json?["pid"] ?? 0;
+            int port = (int?)json?["port"] ?? 0;
+            if (pid > 0)
+            {
+                DateTime? started = null;
+                if (DateTime.TryParse((string?)json?["started"], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed))
+                    started = parsed.ToUniversalTime();
+                try
+                {
+                    using var process = Process.GetProcessById(pid);
+                    bool timeOk = started is null || Math.Abs((process.StartTime.ToUniversalTime() - started.Value).TotalSeconds) < 2;
+                    if (!process.HasExited && timeOk && process.ProcessName.StartsWith("node", StringComparison.OrdinalIgnoreCase))
+                    {
+                        process.Kill(entireProcessTree: true);
+                        process.WaitForExit(5000);
+                        mod.Log($"stopped legacy le-trade-bridge server (pid {pid}) so le-trade-plus can bind port {(port > 0 ? port : 3100)}");
+                    }
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+            File.Delete(state);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or FormatException or InvalidOperationException)
+        {
+            mod.Log($"could not inspect legacy server state {state}: {e.Message}");
+        }
+    }
+
     public void Load(IModContext mod)
     {
         _mod = mod;
         _choices = mod.Settings<ServerChoices>();
         MoveOldData(mod);
+        StopLegacyBridgeServer(mod);
         MigrateFromLegacyBridge(mod);
         _server = new LeTradeServer(mod, _choices, IsIdolsModPresent(mod));
         Directory.CreateDirectory(Requests);
@@ -182,7 +220,7 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         // Phase C: buying in game (Faustus "Purchase Items" in another hideout or the Market Hideout).
         _purchases = new MarketPurchases(mod, notes, _sales, () => _choices.Port, _choices.AsyncWindow, () => _server.IsReady);
         GameEvents.AreaTick.Add(id, GameEvents.Always(_purchases.Tick));
-        GameEvents.NpcOption.Add(id, _purchases.OnNpcOption);
+        GameEvents.NpcOptionPicked.Add(id, _purchases.OnNpcOptionPicked);
         GameEvents.Packet(0x007d).Add(id, _purchases.OnAreaGenerated);
         GameEvents.ClientReady.Add(id, _purchases.EnsureFaustus);
         // Phase D (spike): the client's Trade Market panel, answered from LE.trade's trade API.

@@ -15,7 +15,7 @@ import type { Rng } from './rng.ts'
 import type { Item, ItemMod, Phase, ValdoMeta } from './types.ts'
 
 interface ValdoOutcome { mapName: string; areaId: string | null; areaName: string; areaHash: number; reward: string; foil: number; weight: number }
-interface ValdoModDef { id: string; weight: number; families: number[]; stats: { id: string; min: number; max: number }[]; isVoid: boolean; difficulty: number }
+interface ValdoModDef { id: string; weight: number; families: number[]; stats: { id: string; min: number; max: number }[]; isVoid: boolean; difficulty: number; text?: string }
 export const valdoDb = JSON.parse(readFileSync(join(DATA_DIR, 'items', 'valdo.json'), 'utf8')) as { outcomes: ValdoOutcome[]; mods: ValdoModDef[] }
 
 const VALDO = 'Valdo Map', NIGHTMARE = 'Nightmare Map'
@@ -112,8 +112,10 @@ function uniqueMap(rng: Rng): Item | null {
 function valdoMap(rng: Rng, phase: Phase): Item | null {
   const base = baseByName.get(VALDO)
   if (!base) return null
-  const outcome = valdoDb.outcomes.length
-    ? rng.weighted(valdoDb.outcomes, o => o.weight)
+  const validOutcomes = valdoDb.outcomes.filter(o => o.areaId && o.areaHash > 0)
+  const outcomePool = validOutcomes.length ? validOutcomes : valdoDb.outcomes
+  const outcome = outcomePool.length
+    ? rng.weighted(outcomePool, o => o.weight)
     : undefined
   const catU = outcome
     ? (uniqueByName.get(outcome.reward) ?? uniqueByName.get(outcome.reward.replace(/\s*\([^)]*\)$/, '')))
@@ -143,10 +145,14 @@ function valdoMap(rng: Rng, phase: Phase): Item | null {
   }
   const difficulty = chosenMods.reduce((s, m) => s + m.difficulty, 0)
   const rewardName = reward?.name ?? outcome?.reward ?? 'Unknown Unique'
+  const fallbackOutcome = validOutcomes[0]
+  const areaId = outcome?.areaId ?? fallbackOutcome?.areaId
+  const areaName = outcome?.areaName ?? fallbackOutcome?.areaName
+  const areaHash = (outcome?.areaHash && outcome.areaHash > 0) ? outcome.areaHash : fallbackOutcome?.areaHash
   const valdo: ValdoMeta = {
-    ...(outcome?.areaId ? { areaId: outcome.areaId } : {}),
-    ...(outcome?.areaName ? { areaName: outcome.areaName } : {}),
-    ...(outcome?.areaHash ? { areaHash: outcome.areaHash } : {}),
+    ...(areaId ? { areaId } : {}),
+    ...(areaName ? { areaName } : {}),
+    ...(areaHash ? { areaHash } : {}),
     foil: outcome?.foil ?? 1,
     rewardName,
     isVoid,
@@ -157,15 +163,31 @@ function valdoMap(rng: Rng, phase: Phase): Item | null {
     valdo,
     ...(reward ? { reward } : {}),
   }
-  item.mods = chosenMods.map(m => ({
+  const mods: ItemMod[] = chosenMods.map(m => ({
     id: m.id,
     name: '',
     kind: 'prefix' as const,
-    tier: 1,
+    tier: 0,
     level: 84,
     values: m.stats.map(s => rng.int(Math.min(s.min, s.max), Math.max(s.min, s.max))),
-    lines: [{ text: m.isVoid ? 'Players who Die in area are sent to the Void' : m.id.replace(/^MapSupporter/, '').replace(/([a-z])([A-Z])/g, '$1 $2') }],
+    lines: [{ text: m.text || (m.isVoid ? 'Players who Die in area are sent to the Void' : m.id.replace(/^MapSupporter/, '').replace(/([a-z])([A-Z])/g, '$1 $2')) }],
   }))
+  // Match LocalExile ValdoMaps.cs:204-218: MapSupporterAdditionalModifiers adds N random ordinary map affixes.
+  const extraCount = chosenMods.reduce((total, m) => {
+    const st = m.stats.find(s => s.id === 'map_number_of_additional_mods')
+    return total + (st ? Math.max(0, st.min) : 0)
+  }, 0)
+  if (extraCount > 0 && base.pool) {
+    const entries = poolOf(base.pool, item.ilvl)
+    for (let i = 0; i < extraCount; i++) {
+      const open = entries.filter(x => (x.def.generation === 1 || x.def.generation === 2) && !x.def.families.some(f => usedFamilies.has(f)))
+      const e = rng.weighted(open, x => x.weight)
+      if (!e) break
+      e.def.families.forEach(f => usedFamilies.add(f))
+      mods.push(rollMod(rng, e.def, e.def.generation === 1 ? 'prefix' : 'suffix', e))
+    }
+  }
+  item.mods = mods
   item.stats = computeStats(item)
   return item
 }

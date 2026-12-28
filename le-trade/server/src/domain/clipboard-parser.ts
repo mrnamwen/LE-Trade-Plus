@@ -69,8 +69,57 @@ function setFlag(out: ParsedText, l: string) {
   else if (INFLUENCE_FLAG[l]) out.influences.push(INFLUENCE_FLAG[l])
 }
 
+const LOCAL_PREFIXES: [RegExp, string][] = [
+  [/^(?:Класс предмета|物品类|物品类别):\s*/, 'Item Class: '],
+  [/^(?:Редкость|稀 有 度|稀有度):\s*/, 'Rarity: '],
+  [/^(?:Уровень предмета|物品等级):\s*/, 'Item Level: '],
+  [/^(?:Качество|品质)(?:\s*\([^)]*\))?:\s*/, 'Quality: '],
+  [/^(?:Гн[её]зда|插槽):\s*/, 'Sockets: '],
+  [/^(?:Размер стопки|堆叠数量):\s*/, 'Stack Size: '],
+  [/^(?:Уровень карты|地图阶级):\s*/, 'Map Tier: '],
+  [/^(?:Уровень|等级):\s*/, 'Level: '],
+  [/^(?:Требования|需求):\s*$/, 'Requirements:'],
+  [/^(?:Примечание|备注):\s*/, 'Note: '],
+  [/^(?:Семейство|家族):\s*/, 'Family: '],
+  [/^(?:Род|属):\s*/, 'Genus: '],
+  [/^(?:Группа|群组):\s*/, 'Group: '],
+]
+const LOCAL_RARITY: Record<string, string> = {
+  'Обычный': 'Normal', '普通': 'Normal',
+  'Волшебный': 'Magic', '魔法': 'Magic',
+  'Редкий': 'Rare', '稀有': 'Rare',
+  'Уникальный': 'Unique', '传奇': 'Unique',
+  'Камень': 'Gem', '技能宝石': 'Gem', '宝石': 'Gem',
+  'Валюта': 'Currency', '通货': 'Currency',
+  'Гадальная карта': 'Divination Card', '命运卡': 'Divination Card',
+}
+const LOCAL_FLAGS: Record<string, string> = {
+  'Осквернено': 'Corrupted', '已腐化': 'Corrupted',
+  'Отражено': 'Mirrored', '已复制': 'Mirrored',
+  'Разделено': 'Split', '已分化': 'Split',
+  'Неопознано': 'Unidentified', '未鉴定': 'Unidentified',
+  'Расколотый предмет': 'Fractured Item', '分裂物品': 'Fractured Item',
+  'Синтезированный предмет': 'Synthesised Item', '忆境物品': 'Synthesised Item',
+  'Неизменяемый': 'Unmodifiable', '无法修改': 'Unmodifiable',
+}
+
+function normalizeLine(line: string): string {
+  if (LOCAL_FLAGS[line]) return LOCAL_FLAGS[line]
+  for (const [re, rep] of LOCAL_PREFIXES) {
+    if (re.test(line)) {
+      const normalized = line.replace(re, rep)
+      if (rep === 'Rarity: ') {
+        const val = normalized.slice(8).trim()
+        if (LOCAL_RARITY[val]) return `Rarity: ${LOCAL_RARITY[val]}`
+      }
+      return normalized
+    }
+  }
+  return line
+}
+
 export function parseItemText(raw: string): ParsedText | null {
-  const lines = raw.replace(/\r/g, '').split('\n').map(l => l.trim())
+  const lines = raw.replace(/\r/g, '').split('\n').map(l => normalizeLine(l.trim()))
   const blocks: string[][] = [[]]
   for (const l of lines) { if (SEP.test(l)) blocks.push([]); else if (l) blocks[blocks.length - 1].push(l) }
   const head = blocks[0]
@@ -101,8 +150,10 @@ export function parseItemText(raw: string): ParsedText | null {
         const q = /^Quality(?: \([^)]*\))?: \+?(\d+)%/.exec(l); if (q) out.quality = Number(q[1])
         const lv = /^Level: (\d+)/.exec(l); if (lv && out.rarity === 'Gem') out.gemLevel = Number(lv[1])
         const mt = /^Map Tier: (\d+)/.exec(l); if (mt) out.mapTier = Number(mt[1])
+        if (l.startsWith('Item Level: ')) { out.ilvl = Number(l.slice(12)) || 0; afterIlvl = true }
       }
       if (!afterIlvl) continue
+      if (b.every(l => /^[A-Z][A-Za-z ]+: /.test(l) && !MARK.test(l))) continue
     }
     // Mod sections.
     let cur: TextGroup | null = null

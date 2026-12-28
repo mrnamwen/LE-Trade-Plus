@@ -7,6 +7,7 @@ import { gemPriceAt } from './gems.ts'
 import { mapPrice } from './maps.ts'
 import { miscPrice } from './misc.ts'
 import { mercenaryPriceChaos } from './mercenary.ts'
+import { beastPriceChaos } from './beasts.ts'
 import { idolFairValueChaos } from './idols.ts'
 import { league } from './league.ts'
 import { catalogMods, catalogUniques, uniqueByName } from './catalog.ts'
@@ -41,6 +42,7 @@ function rawFairValue(item: Item, phase: Phase): number {
   // League meta (league.ts): this league's builds make some gems, uniques and item categories dearer than in Allflame.
   // Maps (maps.ts): a fixed price by tier; a Valdo Map its reward unique's.
   if (item.mercenary) return Math.max(V.minPriceChaos, mercenaryPriceChaos(item.mercenary))
+  if (item.beast) return Math.max(V.minPriceChaos, beastPriceChaos(item.beast, phase.leagueDay))
   if (item.category === 'idol') return Math.max(V.minPriceChaos, idolFairValueChaos(item))
   if (item.map) return Math.max(V.minPriceChaos, mapPrice(item, u => rawFairValue(u, phase), phase.leagueDay))
   // Corpses, embers, fragments, logbooks ... (misc.ts): their price on the league day.

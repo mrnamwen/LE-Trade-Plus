@@ -57,7 +57,7 @@ test('every tier 1-16 is listed early too, and Nightmare, Originator (some with 
   assert.ok(originator.length > 20 && originator.every(m => m.map!.tier >= 16 && !m.map!.blight))
   assert.ok(originator.every(m => toGiveSpec(m).originator === true))
   assert.ok(itemJson(originator[0], 'Allflame').implicitMods.includes("Area is Influenced by the Originator's Memories"))
-  const eight = maps.filter(m => (m.mods?.length ?? 0) === 8)
+  const eight = maps.filter(m => !m.map!.valdo && (m.mods?.length ?? 0) === 8)
   assert.ok(eight.length > 0 && eight.every(m => m.map!.originator && m.corrupted), `${eight.length} 8-mod maps`)
   const unique = maps.filter(m => m.rarity === 'unique')
   assert.ok(unique.length > 100 && new Set(unique.map(m => m.name)).size > 20, `${unique.length} unique maps`)

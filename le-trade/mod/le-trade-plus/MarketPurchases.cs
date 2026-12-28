@@ -45,6 +45,8 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
     readonly ConcurrentDictionary<string, bool> _missingReported = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Next tick at which a not-yet-ready merchant window may be tried again, by character.</summary>
     readonly ConcurrentDictionary<string, long> _nextOpenAttempt = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>Characters whose merchant window is currently being fetched/opened (prevents overlapping HTTP calls).</summary>
+    readonly ConcurrentDictionary<string, bool> _opening = new(StringComparer.OrdinalIgnoreCase);
     const long OpenDelayMs = 1000;
     const long OpenRetryMs = 1000;
     const long MissingFaustusLogDelayMs = 5000;
@@ -194,81 +196,138 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
         _missingReported.TryRemove(name, out _);
         RememberFaustus(player.Layout.Hash, expected, (npc.X, npc.Y));
         long now = Environment.TickCount64;
+        if (_opening.ContainsKey(name)) return;
         if (_nextOpenAttempt.TryGetValue(name, out long next) && now < next) return;
         _nextOpenAttempt[name] = now + OpenRetryMs;
-        if (!await Open(player, faustus, npc, here)) return; // LE.trade is still starting: retry on the next tick
+        var res = await Open(player, faustus, npc, here);
+        if (res is OpenResult.Retryable or OpenResult.Busy) return; // LE.trade is still starting or another open is in flight: retry next tick
         _nextOpenAttempt.TryRemove(name, out _);
         _opened[name] = true;
-        await PlayerOf(player).Tell(here.Kind == "market"
-            ? $"LE.trade Market: {here.Owner}'s items – Faustus → Purchase Items."
-            : $"{here.Owner}'s hideout: their Merchant Tabs – Faustus → Purchase Items.");
+        if (res == OpenResult.Opened)
+            await PlayerOf(player).Tell(here.Kind == "market"
+                ? $"LE.trade Market: {here.Owner}'s items – Faustus → Purchase Items."
+                : $"{here.Owner}'s hideout: their Merchant Tabs – Faustus → Purchase Items.");
     }
 
     // ---- The window ----
 
-    /// <summary>Faustus's "Purchase Items" (category BuyAsyncTrade): the window of the hideout's seller.</summary>
-    public async Task<bool> OnNpcOption(NpcOption option)
+    enum OpenResult { Opened, Busy, Empty, Retryable }
+
+    /// <summary>Faustus's "Purchase Items" (category BuyAsyncTrade), hooked via <see cref="GameEvents.NpcOptionPicked"/>
+    /// so it runs before LocalExile's core Vendors module (ModuleRank=1 intercepts GameEvents.NpcOption first and closes
+    /// dialogue for the virtual Market Hideout owner). Returns false to veto the core handler when LE.trade handles it,
+    /// or true to let LocalExile handle ordinary non-LE.trade hideout visits.</summary>
+    public async Task<bool> OnNpcOptionPicked(Player player, NpcCatalog.Talk talk)
     {
-        if (option.Category != "BuyAsyncTrade") return false;
-        var player = option.Player;
-        uint npcObject = player.TalkingTo;
-        SpawnedNpc? npc;
-        lock (player.Npcs) npc = player.Npcs.GetValueOrDefault(npcObject);
-        if (npc is null) return false;
-        await option.ModPlayer.Send(InstanceNpcs.Talk(0), "0x0084 close NPC dialogue for Purchase Items");
+        if (!string.Equals(talk.Category, "BuyAsyncTrade", StringComparison.Ordinal)) return true;
+        string name = CharacterName(player);
         string owner = player.InstanceOwner ?? "";
-        Visit visit;
-        if (string.Equals(owner, MarketOwner, StringComparison.OrdinalIgnoreCase))
+        bool isMarket = string.Equals(owner, MarketOwner, StringComparison.OrdinalIgnoreCase);
+        bool hasVisit = _visits.TryGetValue(name, out var activeVisit)
+            && string.Equals(owner, activeVisit.Kind == "market" ? MarketOwner : activeVisit.Owner, StringComparison.OrdinalIgnoreCase);
+        if (!isMarket && !hasVisit) return true;
+
+        uint npcObject;
+        SpawnedNpc? npc;
+        lock (player.Npcs)
         {
-            if (!_visits.TryGetValue(CharacterName(player), out var v) || v.Kind != "market")
-            {
-                await option.ModPlayer.Tell("LE.trade Market: pick an item on LE.trade and press \"Travel to Hideout\" to see its merchant here.");
-                return true;
-            }
-            visit = v;
+            npcObject = player.TalkingTo;
+            npc = player.Npcs.GetValueOrDefault(npcObject);
         }
-        else visit = new Visit("player", owner, null, null, null, null);
-        await Open(player, npcObject, npc, visit);
-        return true;
+        if (npc is null) return true;
+
+        var me = PlayerOf(player);
+        if (isMarket && (!hasVisit || activeVisit is null || activeVisit.Kind != "market"))
+        {
+            lock (player.Npcs)
+            {
+                player.NpcDialogueRevision++;
+                player.TalkingTo = 0;
+                player.InNpcTalk = false;
+                player.NpcWindowOpen = false;
+                player.NpcListReturn = null;
+            }
+            await me.Send(InstanceNpcs.Talk(0), "0x0084 close NPC dialogue (no market visit)");
+            await me.Tell("LE.trade Market: pick an item on LE.trade and press \"Travel to Hideout\" to see its merchant here.");
+            return false;
+        }
+
+        // Open directly without sending Talk(0) first (matches native VendorsFeature.OpenAsyncTradeShop).
+        var visit = activeVisit!;
+        var res = await Open(player, npcObject, npc, visit);
+        if (res is OpenResult.Opened or OpenResult.Busy) return false;
+        lock (player.Npcs)
+        {
+            player.NpcDialogueRevision++;
+            player.TalkingTo = 0;
+            player.InNpcTalk = false;
+            player.NpcWindowOpen = false;
+            player.NpcListReturn = null;
+        }
+        await me.Send(InstanceNpcs.Talk(0), "0x0084 close NPC dialogue (no merchant items)");
+        if (res == OpenResult.Retryable)
+            await me.Tell("LE.trade Market is still starting up. Please try again in a moment.");
+        return false;
     }
 
-    async Task<bool> Open(Player player, uint npcObject, SpawnedNpc npc, Visit visit)
+    async Task<OpenResult> Open(Player player, uint npcObject, SpawnedNpc npc, Visit visit)
     {
-        var me = PlayerOf(player);
-        List<Tab>? tabs;
-        if (visit.Kind == "market")
+        string name = CharacterName(player);
+        if (!_opening.TryAdd(name, true)) return OpenResult.Busy;
+        try
         {
-            var market = await MarketTabs(visit, CharacterName(player), player);
-            if (market.Retryable) return false;
-            tabs = market.Tabs;
+            var me = PlayerOf(player);
+            List<Tab>? tabs;
+            if (visit.Kind == "market")
+            {
+                var market = await MarketTabs(visit, name, player);
+                if (market.Retryable) return OpenResult.Retryable;
+                tabs = market.Tabs;
+            }
+            else tabs = PlayerTabs(visit);
+            if (tabs is null || tabs.Count == 0)
+            {
+                await me.Tell(visit.Kind == "market" ? $"LE.trade Market: {visit.Owner} has nothing left to sell." : $"{visit.Owner} has nothing for sale.");
+                return OpenResult.Empty;
+            }
+            // One shop inventory per tab (manager 1), then S→C 0x8c with the tab names; async mode titles it "Merchant".
+            var slot = asyncWindow ? new InstanceInventories.Slot(NpcShops.Tab.Row, NpcShops.Tab.Flags, 12, 12) : NpcShops.Tab;
+            var ids = tabs.Select((_, i) => NpcShops.FirstTabId + (uint)i).ToList();
+            var dict = new Dictionary<uint, (uint Tab, InventoryItem Item)>();
+            var entries = new Dictionary<uint, Entry>();
+            for (int i = 0; i < tabs.Count; i++)
+                foreach (var (placed, entry) in tabs[i].Items) { dict[placed.Id] = (ids[i], placed); entries[placed.Id] = entry; }
+            var shop = new OpenShop(npc, dict) { StockKey = StockKey, Finite = Finite(player, dict.Values.Select(v => v.Item)) };
+            lock (player.Npcs)
+            {
+                if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                    || player.Sale is not null || player.Trade is not null
+                    || !ReferenceEquals(player.Npcs.GetValueOrDefault(npcObject), npc))
+                    return OpenResult.Empty;
+                if (player.Shop is { } prevShop) _windows.TryRemove(prevShop, out _);
+                _windows[shop] = entries;
+                player.TalkingTo = npcObject;
+                player.Shop = shop;
+                player.InNpcTalk = false;
+                player.NpcWindowOpen = true;
+                player.NpcListReturn = null;
+                player.NpcRewardOffer = null;
+                player.NpcDialogueRevision++;
+            }
+            // The target first: the client keeps it (0x008e with error 0, Ghidra case 0x20 → instance+0xc5d0) for the window
+            // that opens next.
+            await Highlight(me, visit, dict, entries);
+            for (int i = 0; i < tabs.Count; i++)
+                await me.Send(InstanceInventories.AddInventory(ids[i], slot, NpcShops.Manager, [.. tabs[i].Items.Select(t => t.Placed)]),
+                    $"0x00c0 le-trade merchant tab {ids[i]} \"{tabs[i].Name}\": {tabs[i].Items.Count} item(s)");
+            await me.Send(InstanceNpcs.Dialogue(npcObject, 0, asyncWindow, ids, [.. tabs.Select(t => new InstanceNpcs.Choice(t.Colour, t.Name))]),
+                $"0x008c le-trade merchant window of {visit.Owner}: {string.Join(", ", tabs.Select(t => t.Name))}");
+            return OpenResult.Opened;
         }
-        else tabs = PlayerTabs(visit);
-        if (tabs is null || tabs.Count == 0)
+        finally
         {
-            await me.Tell(visit.Kind == "market" ? $"LE.trade Market: {visit.Owner} has nothing left to sell." : $"{visit.Owner} has nothing for sale.");
-            return true;
+            _opening.TryRemove(name, out _);
         }
-        // One shop inventory per tab (manager 1), then S→C 0x8c with the tab names; async mode titles it "Merchant".
-        var slot = asyncWindow ? new InstanceInventories.Slot(NpcShops.Tab.Row, NpcShops.Tab.Flags, 12, 12) : NpcShops.Tab;
-        var ids = tabs.Select((_, i) => NpcShops.FirstTabId + (uint)i).ToList();
-        var dict = new Dictionary<uint, (uint Tab, InventoryItem Item)>();
-        var entries = new Dictionary<uint, Entry>();
-        for (int i = 0; i < tabs.Count; i++)
-            foreach (var (placed, entry) in tabs[i].Items) { dict[placed.Id] = (ids[i], placed); entries[placed.Id] = entry; }
-        var shop = new OpenShop(npc, dict) { StockKey = StockKey, Finite = Finite(player, dict.Values.Select(v => v.Item)) };
-        foreach (var old in _windows.Keys.Where(k => ReferenceEquals(k, player.Shop)).ToList()) _windows.TryRemove(old, out _);
-        _windows[shop] = entries;
-        lock (player.Npcs) player.Shop = shop;
-        // The target first: the client keeps it (0x008e with error 0, Ghidra case 0x20 → instance+0xc5d0) for the window
-        // that opens next.
-        await Highlight(me, visit, dict, entries);
-        for (int i = 0; i < tabs.Count; i++)
-            await me.Send(InstanceInventories.AddInventory(ids[i], slot, NpcShops.Manager, [.. tabs[i].Items.Select(t => t.Placed)]),
-                $"0x00c0 le-trade merchant tab {ids[i]} \"{tabs[i].Name}\": {tabs[i].Items.Count} item(s)");
-        player.InNpcTalk = false;
-        await me.Send(InstanceNpcs.Dialogue(npcObject, 0, asyncWindow, ids, [.. tabs.Select(t => new InstanceNpcs.Choice(t.Colour, t.Name))]),
-            $"0x008c le-trade merchant window of {visit.Owner}: {string.Join(", ", tabs.Select(t => t.Name))}");
-        return true;
     }
 
     /// <summary>As on PoE after "Travel to Hideout": the item the buyer came for is marked in the open window (S→C 0x008e,
@@ -374,7 +433,17 @@ sealed class MarketPurchases(IModContext mod, PriceNotes notes, MerchantSales sa
                 int amount = (int?)price["amount"] ?? 0;
                 string currency = (string?)price["currency"] ?? "";
                 if (amount <= 0 || notes.MetadataOf(currency) is not { } metadata) continue;
-                var item = SpecItems.Build(spec, random, out string? error, out string? warning, player);
+                Item? item;
+                string? error, warning;
+                try
+                {
+                    item = SpecItems.Build(spec, random, out error, out warning, player);
+                }
+                catch (Exception ex)
+                {
+                    mod.Log($"merchant {visit.Owner}: {(string?)o["name"]} failed to build: {ex.GetType().Name}: {ex.Message}");
+                    continue;
+                }
                 if (item is null) { mod.Log($"merchant {visit.Owner}: {(string?)o["name"]} not built: {error}"); continue; }
                 if (warning is not null) mod.Log($"merchant {visit.Owner}: {warning}");
                 var priceList = new List<(uint Hash, uint Amount)>();

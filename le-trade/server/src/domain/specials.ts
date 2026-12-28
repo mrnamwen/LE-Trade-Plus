@@ -29,7 +29,7 @@ export function floorDivines(item: Item): number {
 
 /** Maybe turns a freshly generated listing into a special one (in place). */
 export function applySpecials(rng: Rng, item: Item): void {
-  if (item.rarity === 'gem') return
+  if (item.rarity === 'gem' || item.map || item.mercenary || item.beast || item.misc || item.category === 'idol') return
   const A = specials.altArt, R = specials.reflected, B = specials.bugged
   if (A.chance > 0 && A.rarities.includes(item.rarity ?? '') && rng.next() < A.chance) {
     item.altArt = true

@@ -18,6 +18,7 @@
   <!-- The content modules whose own item rolls SpecItems.cs uses for LE.trade's non-equipment items (logbooks, Chronicles,
        relics, wombgifts, Inscribed Ultimatums, Blighted maps); listed in mod.json depends, so the host shares their copies. -->
   <ItemGroup Condition="'$(LocalExileIsPackaged)' == 'true'">
+    <Reference Include="bestiary" HintPath="$(LocalExileDir)Modules/Core/Content/Bestiary/bin/bestiary.dll" Private="false" />
     <Reference Include="blight" HintPath="$(LocalExileDir)Modules/Core/Content/Blight/bin/blight.dll" Private="false" />
     <Reference Include="breach" HintPath="$(LocalExileDir)Modules/Core/Content/Breach/bin/breach.dll" Private="false" />
     <Reference Include="expedition" HintPath="$(LocalExileDir)Modules/Core/Content/Expedition/bin/expedition.dll" Private="false" />
@@ -29,6 +30,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(LocalExileIsSource)' == 'true'">
+    <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Bestiary/Bestiary.csproj" Private="false" />
     <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Blight/Blight.csproj" Private="false" />
     <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Breach/Breach.csproj" Private="false" />
     <ProjectReference Include="$(LocalExileDir)Modules/Core/Content/Expedition/Expedition.csproj" Private="false" />

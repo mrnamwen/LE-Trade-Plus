@@ -54,6 +54,12 @@ function properties(it: Item): Prop[] {
     out.push({ name: `${it.mercenary.infamous ? 'Infamous ' : ''}${it.mercenary.className}`, values: [], displayMode: 0 })
     out.push({ name: 'Level', values: [[String(it.mercenary.level), 0]], displayMode: 0 })
   }
+  if (it.beast) {
+    if (it.beast.genus) out.push({ name: 'Genus', values: [[it.beast.genus, 0]], displayMode: 0 })
+    if (it.beast.family) out.push({ name: 'Family', values: [[it.beast.family, 0]], displayMode: 0 })
+    if (it.beast.group) out.push({ name: 'Group', values: [[it.beast.group, 0]], displayMode: 0 })
+    out.push({ name: 'Monster Level', values: [[String(it.beast.level), 0]], displayMode: 0 })
+  }
   return out
 }
 

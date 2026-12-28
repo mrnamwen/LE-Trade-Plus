@@ -24,7 +24,8 @@ sealed class PriceCheckWindow : IDisposable
     readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(10) };
 
     // Game thread only (keys and frames).
-    bool _open, _pinned, _entered;
+    bool _open, _pinned, _entered, _hasCardRect;
+    float _cardLeft, _cardTop, _cardRight, _cardBottom;
     (int X, int Y) _origin;
     string? _clipboardBefore;
     long _copyUntil, _refilterAt, _placedUntil;
@@ -41,8 +42,8 @@ sealed class PriceCheckWindow : IDisposable
     public PriceCheckWindow(IClientContext context, Action<bool>? sendCopy = null)
     {
         _context = context;
-        _sendCopy = sendCopy ?? SendCopy;
         _overlay = context.Game.Overlay;
+        _sendCopy = sendCopy ?? SendCopyToGame;
         var input = context.Game.Input;
         // Also while a text field has the focus: the stash search keeps it after a search, and Ctrl+D types nothing.
         context.TrackDisposable(input.Keybinds.Register("le-trade-plus.price-check", ClientLocale.Pick("LE.trade price check", "LE.trade 价格查询"), KeyChord.FromKey('D', KeyModifiers.Control),
@@ -52,6 +53,7 @@ sealed class PriceCheckWindow : IDisposable
         context.TrackDisposable(input.OnKey(OnKey, allowWhenTextInputFocused: true));
         _overlay.ShortcutPressed += OnShortcut;
         context.TrackDisposable(_overlay.RegisterRenderer("le-trade-plus.price-check", Frame, priority: 51, drawWhenHidden: true));
+        _context.Logger.Info("price check ready (Ctrl+D / Ctrl+Alt+D)");
     }
 
     public void Dispose()
@@ -74,7 +76,7 @@ sealed class PriceCheckWindow : IDisposable
 
     void Close()
     {
-        _open = _pinned = false;
+        _open = _pinned = _hasCardRect = false;
         _card = null;
         _error = null;
         _refilterAt = 0;
@@ -85,7 +87,14 @@ sealed class PriceCheckWindow : IDisposable
 
     void Copy(bool pin)
     {
-        if (_copyUntil != 0) return;
+        long now = Environment.TickCount64;
+        if (_copyUntil != 0)
+        {
+            if (now < _copyUntil) return;
+            // Previous copy timed out while Frame() was paused/stalled: recover instead of deadlocking until restart.
+            _copyUntil = 0;
+            RestoreClipboard();
+        }
         var clipboard = _context.Game.Clipboard;
         try
         {
@@ -96,20 +105,33 @@ sealed class PriceCheckWindow : IDisposable
         Close();
         _pinned = pin;
         _origin = _context.Game.Input.MousePosition;
-        _copyUntil = Environment.TickCount64 + CopyTimeoutMs;
-        _sendCopy((_context.Game.Input.ActiveModifiers & KeyModifiers.Control) != 0);
+        _copyUntil = now + CopyTimeoutMs;
+        try { _sendCopy((_context.Game.Input.ActiveModifiers & KeyModifiers.Control) != 0); }
+        catch (Exception e)
+        {
+            _context.Logger.Warn($"price check: copy trigger failed: {e.Message}");
+            _copyUntil = 0;
+            RestoreClipboard();
+        }
     }
 
     /// <summary>The game writes the clipboard a few frames after the key.</summary>
     void PollClipboard()
     {
-        string? text = _context.Game.Clipboard.GetText();
+        string? text = null;
+        try { text = _context.Game.Clipboard.GetText(); }
+        catch (Exception e)
+        {
+            _context.Logger.Warn($"price check: clipboard read failed: {e.Message}");
+            if (Environment.TickCount64 < _copyUntil) return;
+        }
         bool item = IsItemText(text);
         if (!item && Environment.TickCount64 < _copyUntil) return;
         _copyUntil = 0;
         RestoreClipboard();
         _open = true;
         _entered = false;
+        _hasCardRect = false;
         _placedUntil = long.MaxValue;
         if (item) _ = Check(text!, ++_checkSeq);
         else _error = ClientLocale.Pick("No item under the mouse.", "鼠标下没有物品。");
@@ -124,7 +146,15 @@ sealed class PriceCheckWindow : IDisposable
     }
 
     internal static bool IsItemText(string? t) =>
-        t?.TrimStart() is { } s && (s.StartsWith("Item Class: ", StringComparison.Ordinal) || s.StartsWith("Rarity: ", StringComparison.Ordinal))
+        t?.TrimStart() is { } s
+        && (s.StartsWith("Item Class: ", StringComparison.Ordinal)
+            || s.StartsWith("Rarity: ", StringComparison.Ordinal)
+            || s.StartsWith("Класс предмета: ", StringComparison.Ordinal)
+            || s.StartsWith("Редкость: ", StringComparison.Ordinal)
+            || s.StartsWith("物品类: ", StringComparison.Ordinal)
+            || s.StartsWith("物品类别: ", StringComparison.Ordinal)
+            || s.StartsWith("稀 有 度: ", StringComparison.Ordinal)
+            || s.StartsWith("稀有度: ", StringComparison.Ordinal))
         && s.Contains("--------", StringComparison.Ordinal);
 
     // ---- the server ----
@@ -219,8 +249,14 @@ sealed class PriceCheckWindow : IDisposable
     /// <summary>The mouse went into the card and out again, or well away from where the key was pressed.</summary>
     bool MouseLeft(IOverlayDraw ui)
     {
-        if (ui.State.WantCaptureMouse) { _entered = true; return false; }
         var (x, y) = _context.Game.Input.MousePosition;
+        if (ui.State.WantCaptureMouse)
+        {
+            float pad = 24 * ui.Scale;
+            bool insideCard = !_hasCardRect
+                || (x >= _cardLeft - pad && x <= _cardRight + pad && y >= _cardTop - pad && y <= _cardBottom + pad);
+            if (insideCard) { _entered = true; return false; }
+        }
         double away = 140 * ui.Scale, dx = x - _origin.X, dy = y - _origin.Y;
         return _entered || dx * dx + dy * dy > away * away;
     }
@@ -232,9 +268,16 @@ sealed class PriceCheckWindow : IDisposable
         float s = ui.Scale, width = 470 * s, gap = 16 * s, w = Math.Max(ui.State.DisplayWidth, 640), h = Math.Max(ui.State.DisplayHeight, 480);
         bool left = _origin.X + gap + width > w, up = _origin.Y > h / 2;
         float y = Math.Clamp(_origin.Y + (up ? 40 : -40) * s, 0, h);
-        ui.SetNextWindowPos(Math.Clamp(_origin.X + (left ? -gap : gap), left ? Math.Min(width, w) : 0, w), y,
+        float px = Math.Clamp(_origin.X + (left ? -gap : gap), left ? Math.Min(width, w) : 0, w);
+        float maxH = up ? y : h - y;
+        _cardLeft = left ? px - width : px;
+        _cardRight = _cardLeft + width;
+        _cardTop = up ? Math.Max(0, y - maxH) : y;
+        _cardBottom = up ? y : Math.Min(h, y + maxH);
+        _hasCardRect = true;
+        ui.SetNextWindowPos(px, y,
             !_pinned || Environment.TickCount64 < _placedUntil ? OverlayCond.Always : OverlayCond.Appearing, left ? 1f : 0f, up ? 1f : 0f);
-        ui.SetNextWindowSizeConstraints(width, 0, width, up ? y : h - y);
+        ui.SetNextWindowSizeConstraints(width, 0, width, maxH);
         ui.SetNextWindowBgAlpha(0.96f);
     }
 
@@ -395,16 +438,31 @@ sealed class PriceCheckWindow : IDisposable
 
     // ---- Ctrl+C to the game ----
 
-    /// <summary>Ctrl+C as real key input; Ctrl only when the player does not hold it already. Never Alt: the game copies mod
-    /// names and tiers without it, and Alt is also its Pin Popups key.</summary>
-    static void SendCopy(bool ctrlHeld)
+    /// <summary>Ctrl+C sent via LECE 1.9.0 synthetic input (immune to Ctrl-release races and UIPI), falling back to
+    /// Win32 SendInput when the overlay reports synthetic input unavailable. Never Alt: the game copies mod names and
+    /// tiers without it, and Alt is also its Pin Popups key.</summary>
+    void SendCopyToGame(bool ctrlHeld)
     {
         const ushort ctrl = 0x11, c = 0x43;
-        (ushort Key, bool Up)[] keys = ctrlHeld ? [(c, false), (c, true)] : [(ctrl, false), (c, false), (c, true), (ctrl, true)];
+        try
+        {
+            if (_overlay.SendSyntheticInput(OverlaySyntheticInputKind.KeyDown, ctrl))
+            {
+                bool pressed = _overlay.SendSyntheticInput(OverlaySyntheticInputKind.KeyPress, c);
+                _overlay.SendSyntheticInput(OverlaySyntheticInputKind.KeyUp, ctrl);
+                if (pressed) return;
+            }
+        }
+        catch (Exception e) when (e is NotSupportedException or InvalidOperationException) { }
+
+        bool ctrlStillDown = ctrlHeld && (GetAsyncKeyState(ctrl) & 0x8000) != 0;
+        (ushort Key, bool Up)[] keys = ctrlStillDown ? [(c, false), (c, true)] : [(ctrl, false), (c, false), (c, true), (ctrl, true)];
         var input = new Input[keys.Length];
         for (int i = 0; i < keys.Length; i++)
             input[i] = new Input { Type = 1, Key = keys[i].Key, Scan = (ushort)MapVirtualKeyW(keys[i].Key, 0), Flags = keys[i].Up ? 2u : 0u };
-        SendInput((uint)input.Length, input, Marshal.SizeOf<Input>());
+        uint sent = SendInput((uint)input.Length, input, Marshal.SizeOf<Input>());
+        if (sent == 0)
+            _context.Logger.Warn($"price check: SendInput failed (err {Marshal.GetLastWin32Error()})");
     }
 
     /// <summary>Win32 INPUT with its KEYBDINPUT member (x64: 40 bytes, the union is as big as MOUSEINPUT).</summary>
@@ -419,4 +477,5 @@ sealed class PriceCheckWindow : IDisposable
 
     [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint mapType);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
 }

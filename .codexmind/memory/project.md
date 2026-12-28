@@ -6,19 +6,23 @@
 - **Mod Identity**:
   - ID: `le-trade-plus`
   - Display Name: `LE.trade Plus`
-  - Version: `0.6.0`
-  - Tag: `le-trade-plus-v0.6.0`
-  - ZIP: `le-trade-plus-0.6.0.zip` (both `le-trade-plus.dll` and `le-trade-plus.Client.dll` at ZIP root)
+  - Version: `0.6.5`
+  - Tag: `le-trade-plus-v0.6.5`
+  - ZIP: `le-trade-plus-0.6.5.zip` (both `le-trade-plus.dll` and `le-trade-plus.Client.dll` at ZIP root)
   - Target LocalExile: `0.10.0-beta`
   - LECE SDK: `>=1.9.0 <2.0.0` (built & verified against published `LocalExile.Client.Sdk.1.9.0.nupkg`)
-  - Release archive: `le-trade-plus-0.6.0.zip` (12,998,024 bytes, 117 entries, 45.27 MiB uncompressed, SHA-256 `e3365f443e6e2d29174dc150300f89a518ce42f6ba402dc61c1b3cc13ea3e53b`)
+  - Release archive: `le-trade-plus-0.6.5.zip` (12,985,186 bytes, SHA-256 `0a17bfe5ead588bf55e3d56c0ccab7382088c682b1e7f94350a0361ed3fc5e81`)
   - Incompatible with: `le-trade-bridge`
-  - Dependencies: `Game`, `Social`, `Blight`, `Breach`, `Expedition`, `Incursion`, `Mercenary`, `Sanctum`, `Ultimatum`
+  - Dependencies: `Game`, `Social`, `Bestiary`, `Blight`, `Breach`, `Expedition`, `Incursion`, `Mercenary`, `Sanctum`, `Ultimatum`
   - Data directory: `data/mods/le-trade-plus/` (one-time non-destructive copy from `data/mods/le-trade-bridge/` if no `le-trade.db` yet)
-- **Verification**:
-  - `tsc --noEmit`, `vite build`, `npm run bundle --prefix le-trade/server`: passed (0 duplicate-key warnings)
-  - `dotnet build` (`le-trade-plus` + `le-trade-client`, Release): 0 warnings, 0 errors
-  - `dotnet run le-trade-client-test`: 30/30 passed (EN + ZH overlay, Timeless/Cluster cards, all 5 SSE event kinds)
+- **Verification (0.6.5)**:
+  - `npm run typecheck`, `npm run build`, `npm run bundle -w server`: passed
+  - `beasts-and-fixes.test.ts`, `price-check.test.ts`, `maps.test.ts`, `tradeables-329.test.ts`: 19/19 passed
+  - `dotnet build` (`le-trade-plus` + `le-trade-client`, Release, LECE SDK 1.9.0): 0 warnings, 0 errors
+  - `dotnet run le-trade-client-test`: 35/35 passed (EN/RU/ZH `IsItemText`, overlays, SSE events)
+  - `le-trade-exchange-test`: 83,980 direct + 180 two-step passed
+  - `le-trade-server-test` + port-conflict exit `98` zero-WAL test: passed
+  - Live `SpecItems.Build` + `Item.Payload()` smoke test: 681/681 Valdo outcomes + legacy `MapKeyReliquary` + 51/51 red beasts passed
   - `LocalExile/Archives` (`2cb219fd`) `discover.py check --local --zip`: passed
 - **Layout**: Collection layout (`mods.json` + `mods/le-trade-plus/`) so both Waypoint Community Browse (`LocalExile/Archives`) and custom repository Browse (`ModRepository.cs`) work.
 - **Localization**: PR #34 (`maoniufei/LE-Trade` `feat/i18n-zh-overlay`) merged; in-game C# bridge and LECE client Chinese strings gated behind `language` setting (`auto` / `en` / `zh`, default `auto` following `DatTables.ActiveLanguage`).

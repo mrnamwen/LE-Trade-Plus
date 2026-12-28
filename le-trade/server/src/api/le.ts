@@ -23,6 +23,7 @@ import type { MirrorRotationView, MirrorService } from '../domain/mirror-service
 import { catalogBases, catalogUniques } from '../domain/catalog.ts'
 import { catalogGems } from '../domain/gems.ts'
 import { miscData } from '../domain/misc.ts'
+import { beastDb } from '../domain/beasts.ts'
 import { parsePriceAdjust, priceAdjust, setPriceAdjust } from '../domain/price-adjust.ts'
 import { fromGameItem, GameItemError, type GameItem } from '../domain/game-item.ts'
 import { isProfileName } from '../domain/profile-name.ts'
@@ -37,7 +38,7 @@ function fail(reply: FastifyReply, e: unknown) {
 export function registerLeApi(app: FastifyInstance, market: Market, bridge: InventoryBridge, rates: RateSource, exchange: Exchange, mod: BridgeClient | null = null, mirrorService: MirrorService | null = null): void {
   // The item as the official item JSON (sections, tiers, flags) plus LE.trade's valuation and equip slots.
   // Manual price factors (the in-game price menu): every item group to pick from (each category and its top level).
-  const cats = [...catalogBases.map(b => b.category), ...miscData.groups.map(g => g.category), 'map', 'gem.activegem', 'gem.supportgem', 'gem.supportgemplus']
+  const cats = [...catalogBases.map(b => b.category), ...miscData.groups.map(g => g.category), 'map', 'monster.beast', 'gem.activegem', 'gem.supportgem', 'gem.supportgemplus']
   const priceGroups = [...new Set(cats.flatMap(c => c ? [c, c.split('.')[0]] : []))].sort()
   // The item classes by the trade site's names (only those items carry); every item name to search: uniques, gems,
   // misc items and bases (a base's factor covers every item on it that has no factor of its own).
@@ -45,7 +46,7 @@ export function registerLeApi(app: FastifyInstance, market: Market, bridge: Inve
   const classes = itemCategoryOptions.filter(o => groupSet.has(o.id))
   const names = [...new Map([
     ...catalogUniques.map(u => [u.name, 'unique'] as const), ...catalogGems.map(g => [g.name, 'gem'] as const),
-    ...miscData.items.map(e => [e.unique ?? e.name, 'misc'] as const), ...catalogBases.map(b => [b.name, 'base'] as const),
+    ...miscData.items.map(e => [e.unique ?? e.name, 'misc'] as const), ...beastDb.beasts.map(b => [b.name, 'beast'] as const), ...catalogBases.map(b => [b.name, 'base'] as const),
   ]).entries()].map(([name, kind]) => ({ name, kind, low: name.toLowerCase() }))
   app.get('/api/price-adjust', async () => ({ ...priceAdjust(), classes }))
   app.get<{ Querystring: { q?: string } }>('/api/price-adjust/items', async req => {

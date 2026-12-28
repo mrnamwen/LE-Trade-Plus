@@ -135,6 +135,7 @@ sealed partial class LeTradeServer
         info.Environment["LE_CDN_CACHE"] = Path.GetFullPath(Path.Combine(DataDir, "cdn-cache"));
         info.Environment["PORT"] = _choices.Port.ToString(CultureInfo.InvariantCulture);
         info.Environment["HOST"] = _choices.Lan ? "0.0.0.0" : "127.0.0.1";
+        info.Environment["LE_GATEWAY_PID"] = Environment.ProcessId.ToString(CultureInfo.InvariantCulture);
         // The Market console: a window of its own showing the market simulation's sales live (le-cli watch).
         info.Environment["LE_MARKET_CONSOLE"] = _choices.MarketConsole ? "1" : "0";
         // Performance settings (server: market.ts LE_MAX_OFFERS, data.ts LE_TICK_SECONDS / LE_REVALUE_MINUTES,
@@ -170,6 +171,7 @@ sealed partial class LeTradeServer
             return;
         }
         Job.Assign(process.Id, _mod);
+        EnsureExitHook();
         var log = new ServerLog(Path.Combine(DataDir, "server.log"));
         process.OutputDataReceived += (_, e) => log.Write(e.Data);
         process.ErrorDataReceived += (_, e) => log.Write(e.Data);
@@ -262,6 +264,30 @@ sealed partial class LeTradeServer
         string temporary = StateFile + ".tmp";
         File.WriteAllText(temporary, json.ToJsonString());
         File.Move(temporary, StateFile, overwrite: true);
+    }
+
+    /// <summary>Registers a one-time ProcessExit handler per Gateway AppDomain (survives mod hot reloads without
+    /// duplicating or killing the server during reload) so Linux/macOS shutdown terminates the child Node server.</summary>
+    static void EnsureExitHook()
+    {
+        const string Slot = "le-trade-plus.exit-hook";
+        if (AppDomain.CurrentDomain.GetData(Slot) is bool registered && registered) return;
+        AppDomain.CurrentDomain.SetData(Slot, true);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            try
+            {
+                if (Recorded() is not { } r || r.Pid <= 0 || !Alive(r.Pid, r.Started)) return;
+                using var process = Process.GetProcessById(r.Pid);
+                if (!process.HasExited && process.ProcessName.StartsWith("node", StringComparison.OrdinalIgnoreCase))
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(3000);
+                }
+                try { File.Delete(StateFile); } catch (IOException) { }
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { }
+        };
     }
 
     static bool Alive(int pid, DateTime started)

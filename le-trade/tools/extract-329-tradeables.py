@@ -86,6 +86,32 @@ def read_mod_stats(row: sqlite3.Row, stat_ids: dict[int, str]) -> list[dict]:
     return out
 
 
+def format_valdo_text(mid: str, stats: list[dict], is_void: bool) -> str:
+    if is_void:
+        return "Players who Die in area are sent to the Void"
+    parts = []
+    for s in stats:
+        sid = s["id"]
+        lo, hi = s["min"], s["max"]
+        if sid in ("map_item_drop_quantity_+%", "map_item_drop_rarity_+%", "map_pack_size_+%"):
+            continue
+        val_str = f"{lo}" if lo == hi else f"{lo}–{hi}"
+        label = sid.replace("map_supporter_", "").replace("map_reliquary_", "").replace("map_", "")
+        label = label.replace("_+%", "%").replace("_%", "%").replace("_", " ").strip()
+        if not label:
+            continue
+        if sid.endswith("permyriad"):
+            parts.append(f"{label} ({val_str})")
+        elif lo == 1 and hi == 1 and ("daemon" in sid or "must_complete" in sid or "must_open" in sid or "sent_to_void" in sid or "dangerous_area" in sid or "union_of_souls" in sid or "chosen_for_you" in sid or "instead_of" in sid):
+            parts.append(label.capitalize())
+        else:
+            parts.append(f"{label.capitalize()}: {val_str}")
+    if parts:
+        return "; ".join(parts[:3])
+    clean = re.sub(r"([a-z])([A-Z])", r"\1 \2", re.sub(r"^MapSupporter", "", mid)).strip()
+    return clean
+
+
 def extract_valdo(cdb: sqlite3.Connection, wdb: sqlite3.Connection) -> dict:
     stat_ids = {r[0]: r[1] for r in cdb.execute("SELECT _row, Id FROM Stats")}
     areas = {
@@ -133,16 +159,19 @@ def extract_valdo(cdb: sqlite3.Connection, wdb: sqlite3.Connection) -> dict:
             "stats": stats,
             "isVoid": is_void,
             "difficulty": difficulty,
+            "text": format_valdo_text(mid, stats, is_void),
         })
     if "MapSupporterVoidOnDeath" in mod_rows and not any(m["id"] == "MapSupporterVoidOnDeath" for m in mods):
         mr = mod_rows["MapSupporterVoidOnDeath"]
+        vstats = read_mod_stats(mr, stat_ids)
         mods.append({
             "id": "MapSupporterVoidOnDeath",
             "weight": 0,
             "families": parse_json_list(mr["Families"]),
-            "stats": read_mod_stats(mr, stat_ids),
+            "stats": vstats,
             "isVoid": True,
             "difficulty": 5,
+            "text": format_valdo_text("MapSupporterVoidOnDeath", vstats, True),
         })
     return {"outcomes": outcomes, "mods": mods}
 
@@ -243,6 +272,99 @@ def extract_idols(cdb: sqlite3.Connection) -> dict:
     return {"bases": bases, "mods": mods}
 
 
+# Curated 3.29 chaos values and relative listing weights for red beasts.
+BEAST_PRICES: dict[str, tuple[int, float]] = {
+    "Vivid Vulture": (220, 1.0),
+    "Craicic Croaker": (180, 1.2),
+    "Wild Bristle Matron": (140, 1.5),
+    "Black Mórrigan": (120, 1.0),
+    "Wild Hellion Alpha": (110, 1.2),
+    "Vivid Watcher": (90, 1.4),
+    "Wild Brambleback": (70, 1.6),
+    "Farric Tiger Alpha": (65, 1.5),
+    "Farrul, First of the Plains": (55, 1.2),
+    "Primal Rhex Matriarch": (55, 1.5),
+    "Primal Cystcaller": (50, 1.4),
+    "Fenumal Plagued Arachnid": (45, 1.8),
+    "Saqawal, First of the Sky": (40, 1.2),
+    "Fenumus, First of the Night": (40, 1.2),
+    "Craiceann, First of the Deep": (40, 1.2),
+    "Primal Crushclaw": (35, 1.6),
+    "Farric Wolf Alpha": (28, 2.0),
+    "Farric Lynx Alpha": (25, 2.0),
+    "Vivid Abberarach": (25, 1.6),
+    "Fenumal Hybrid Arachnid": (22, 1.8),
+    "Saqawine Rhex": (20, 1.8),
+    "Craicic Spider Crab": (20, 1.8),
+    "Farric Pit Hound": (18, 2.0),
+    "Farric Magma Hound": (16, 2.0),
+    "Farric Frost Hellion Alpha": (15, 2.0),
+    "Craicic Maw": (12, 2.2),
+    "Saqawine Vulture": (12, 2.2),
+    "Saqawine Chimeral": (10, 2.4),
+    "Farric Taurus": (10, 2.2),
+}
+
+
+def extract_beasts(cdb: sqlite3.Connection) -> dict:
+    rec_by_cap: dict[int, tuple[str, int]] = {}
+    for rec in cdb.execute(
+        """
+        SELECT r.Description, cat.Text as cat_text, c.BestiaryCapturableMonstersKey as cap_row, c.MinLevel
+        FROM BestiaryRecipes r
+        JOIN BestiaryRecipeCategories cat ON cat._row = r.Category
+        JOIN BestiaryRecipeComponent c ON c._row IN (SELECT value FROM json_each(r.BestiaryRecipeComponentKeys))
+        WHERE c.BestiaryCapturableMonstersKey IS NOT NULL AND (r.GameMode = 0 OR r.GameMode = 1)
+        ORDER BY r._row
+        """
+    ):
+        cap = int(rec["cap_row"])
+        if cap not in rec_by_cap:
+            rec_by_cap[cap] = (f"{rec['cat_text']}: {rec['Description']}", int(rec["MinLevel"] or 0))
+
+    beasts = []
+    for r in cdb.execute(
+        """
+        SELECT b._row as cap_row, b.MonsterVarietiesKey as var_row, b.__col3 as is_red,
+               m.Id as mv_id, m.Name as mv_name, m.HASH16 as mv_hash,
+               g.Name as grp, f.Name as fam, gen.Name as genus
+        FROM BestiaryCapturableMonsters b
+        JOIN MonsterVarieties m ON m._row = b.MonsterVarietiesKey
+        LEFT JOIN BestiaryGenus gen ON gen._row = b.BestiaryGenusKey
+        LEFT JOIN BestiaryGroups g ON g._row = COALESCE(b.BestiaryGroupsKey, gen.BestiaryGroupsKey)
+        LEFT JOIN BestiaryFamilies f ON f._row = g.BestiaryFamiliesKey
+        WHERE b.IsDisabled = 0 AND b.__col3 = 1
+        ORDER BY b._row
+        """
+    ):
+        cap_row = int(r["cap_row"])
+        name = (r["mv_name"] or "").strip()
+        if not name:
+            continue
+        recipe, min_lvl = rec_by_cap.get(cap_row, ("", 0))
+        price, weight = BEAST_PRICES.get(name, (8, 2.5))
+        beasts.append({
+            "capturableRow": cap_row,
+            "varietyRow": int(r["var_row"]),
+            "varietyHash": int(r["mv_hash"] or 0),
+            "name": name,
+            "family": r["fam"] or "",
+            "group": r["grp"] or "",
+            "genus": r["genus"] or "",
+            "red": True,
+            "minLevel": max(68, min_lvl),
+            "recipe": recipe,
+            "priceChaos": price,
+            "weight": weight,
+        })
+    return {
+        "baseId": "Metadata/Items/Currency/CurrencyItemisedCapturedMonster",
+        "baseName": "Imprinted Bestiary Orb",
+        "icon": "",
+        "beasts": beasts,
+    }
+
+
 def main() -> int:
     if not CLIENT_DB.exists() or not WORLD_DB.exists():
         print(f"Missing LocalExile DBs under {LOCALEXILE}/data", file=sys.stderr)
@@ -256,8 +378,9 @@ def main() -> int:
     valdo = extract_valdo(cdb, wdb)
     merc = extract_mercenary(cdb)
     idols = extract_idols(cdb)
+    beasts = extract_beasts(cdb)
 
-    for name, payload in [("valdo.json", valdo), ("mercenary.json", merc), ("idols.json", idols)]:
+    for name, payload in [("valdo.json", valdo), ("mercenary.json", merc), ("idols.json", idols), ("beasts.json", beasts)]:
         path = OUT_DIR / name
         data = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
         path.write_text(data, encoding="utf-8")
@@ -265,6 +388,7 @@ def main() -> int:
     print(f"valdo: {len(valdo['outcomes'])} outcomes, {len(valdo['mods'])} mods")
     print(f"mercenary: {len(merc['classes'])} classes, {len(merc['builds'])} builds, {len(merc['skills'])} skills")
     print(f"idols: {len(idols['bases'])} bases, {len(idols['mods'])} mods")
+    print(f"beasts: {len(beasts['beasts'])} red beasts")
     return 0
 
 

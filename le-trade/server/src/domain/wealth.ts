@@ -7,7 +7,7 @@
 //    Source "simulated": the Profile's own items (not equipped), its Listings and its wallet.
 //  - Price: currency and other stackables at Faustus's exchange for the league day (faustus.ts, the same rolled prices the
 //    game trades at); gems at their poe.ninja variant; equipment, jewels and flasks at Fair Value (valuation.ts), as the
-//    sell dialog shows it. What neither knows (maps, beasts, heist items ...) is listed as unpriced, never guessed.
+//    sell dialog shows it. What neither knows (maps, heist items ...) is listed as unpriced, never guessed.
 //  - Equipped items are not counted (swapping gear would move the worth); gold is shown apart, it does not trade.
 //  - History: a point per owner when the worth changed (at most one a minute) and at least every 15 minutes, so the
 //    chart also follows prices moving with the league day.

@@ -20,12 +20,15 @@ sealed partial class LeTradeServer
     readonly Lock SupervisionGate = new();
     DateTime _lastSupervisionUtc = DateTime.MinValue;
     DateTime _lastWaitingLogUtc = DateTime.MinValue;
+    DateTime _lastLaunchUtc = DateTime.MinValue;
     DateTime _nextLaunchUtc = DateTime.MinValue;
     DateTime _unhealthySinceUtc = DateTime.MinValue;
     volatile bool _wasHealthy;
     bool _runReachedReady;
     int _launchFailures;
     int _consecutiveProbeFailures;
+
+    enum ProbeStatus { NotReady, OwnReady, ForeignServer }
 
     /// <summary>Whether the bundled server answered the supervisor's last HTTP probe. With autostart off the
     /// bridge still attempts a manually run server; a refused connection is retried by the purchase tick.</summary>
@@ -34,6 +37,7 @@ sealed partial class LeTradeServer
     // A ready server may be busy flushing the background stock on a slow disk. Startup (never ready)
     // is never timed out; only a post-ready outage longer than this grace is restarted.
     const int HealthyOutageGraceSeconds = 300;
+    const int RapidExitSeconds = 15;
 
     /// <summary>Called by the bridge's existing 250 ms scan; work is throttled to one probe per second.</summary>
     public void Supervise()
@@ -63,8 +67,24 @@ sealed partial class LeTradeServer
             }
             if (running is not null && !Alive(running.Pid, running.Started))
             {
-                _mod.Log($"LE.trade server (pid {running.Pid}) is no longer running; the supervisor will restart it");
+                double uptime = _lastLaunchUtc == DateTime.MinValue ? double.MaxValue : (now - _lastLaunchUtc).TotalSeconds;
+                bool rapid = !_runReachedReady || uptime < RapidExitSeconds;
+                _wasHealthy = false;
+                _runReachedReady = false;
+                _unhealthySinceUtc = DateTime.MinValue;
+                _consecutiveProbeFailures = 0;
                 StopRecorded("process exited");
+                if (rapid)
+                {
+                    _launchFailures++;
+                    int delay = Math.Min(60, 1 << Math.Min(_launchFailures, 6));
+                    _nextLaunchUtc = now.AddSeconds(delay);
+                    _mod.Log($"LE.trade server (pid {running.Pid}) exited before becoming ready; retry {_launchFailures} in {delay}s");
+                }
+                else
+                {
+                    _mod.Log($"LE.trade server (pid {running.Pid}) is no longer running; the supervisor will restart it");
+                }
                 running = null;
             }
             if (running is not null && !string.Equals(running.Language, _choices.Language, StringComparison.Ordinal))
@@ -80,7 +100,8 @@ sealed partial class LeTradeServer
                 return;
             }
 
-            if (Probe())
+            ProbeStatus status = Probe(running.Pid);
+            if (status == ProbeStatus.OwnReady)
             {
                 _consecutiveProbeFailures = 0;
                 if (!_wasHealthy)
@@ -90,6 +111,17 @@ sealed partial class LeTradeServer
                     _launchFailures = 0;
                     _unhealthySinceUtc = DateTime.MinValue;
                     _mod.Log($"LE.trade server ready (pid {running.Pid}) at {LocalUrl}; HTTP market data is being served");
+                }
+                return;
+            }
+
+            if (status == ProbeStatus.ForeignServer)
+            {
+                _wasHealthy = false;
+                if ((now - _lastWaitingLogUtc).TotalSeconds >= 15)
+                {
+                    _lastWaitingLogUtc = now;
+                    _mod.Log($"port {_choices.Port} is held by another server (not pid {running.Pid} / {BridgePaths.ModId}); stop it or change the LE.trade Plus port in settings");
                 }
                 return;
             }
@@ -148,6 +180,7 @@ sealed partial class LeTradeServer
         _runReachedReady = false;
         _unhealthySinceUtc = DateTime.MinValue;
         _consecutiveProbeFailures = 0;
+        _lastLaunchUtc = now;
         try { Start(hash); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
             or System.ComponentModel.Win32Exception or NotSupportedException)
@@ -168,19 +201,38 @@ sealed partial class LeTradeServer
         _mod.Log($"LE.trade supervisor launch did not produce a live process; retry {_launchFailures} in {delay}s");
     }
 
-    bool Probe()
+    ProbeStatus Probe(int expectedPid)
     {
         try
         {
             using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(750));
-            string url = $"http://127.0.0.1:{_choices.Port}/api/trade/data/leagues";
-            using var response = ProbeClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellation.Token)
+            string healthUrl = $"http://127.0.0.1:{_choices.Port}/api/le/health";
+            using var response = ProbeClient.GetAsync(healthUrl, HttpCompletionOption.ResponseContentRead, cancellation.Token)
                 .GetAwaiter().GetResult();
-            return response.IsSuccessStatusCode;
+            if (response.IsSuccessStatusCode)
+            {
+                string body = response.Content.ReadAsStringAsync(cancellation.Token).GetAwaiter().GetResult();
+                var json = System.Text.Json.Nodes.JsonNode.Parse(body);
+                bool ok = (bool?)json?["ok"] == true;
+                int pid = (int?)json?["pid"] ?? 0;
+                string modId = (string?)json?["modId"] ?? "";
+                if (ok && pid == expectedPid && string.Equals(modId, BridgePaths.ModId, StringComparison.Ordinal))
+                    return ProbeStatus.OwnReady;
+                return ProbeStatus.ForeignServer;
+            }
+            // An older le-trade-bridge server returns 404 on /api/le/health while answering /api/trade/data/leagues.
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                string legacyUrl = $"http://127.0.0.1:{_choices.Port}/api/trade/data/leagues";
+                using var legacy = ProbeClient.GetAsync(legacyUrl, HttpCompletionOption.ResponseHeadersRead, cancellation.Token)
+                    .GetAwaiter().GetResult();
+                if (legacy.IsSuccessStatusCode) return ProbeStatus.ForeignServer;
+            }
+            return ProbeStatus.NotReady;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or OperationCanceledException or InvalidOperationException)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or OperationCanceledException or InvalidOperationException or System.Text.Json.JsonException)
         {
-            return false;
+            return ProbeStatus.NotReady;
         }
     }
 }

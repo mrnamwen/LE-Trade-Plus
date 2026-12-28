@@ -20,6 +20,7 @@ import { fairValueChaos } from './valuation.ts'
 import { timelessSummary, type TimelessSummary } from './timeless.ts'
 import { idolBaseByName, idolFairValueChaos } from './idols.ts'
 import { buildMercenaryFromGame, mercenaryPriceChaos } from './mercenary.ts'
+import { BEAST_ORB_NAME, beastByName, beastPriceChaos, buildBeastFromGame } from './beasts.ts'
 import { getModProfile, isModUseful } from './mod-profile.ts'
 import { estimateCostToRecreate } from './valuation-c2r.ts'
 import type { Market } from './market.ts'
@@ -201,6 +202,24 @@ export function priceCheck(raw: string, market: Market): PriceCheck {
     const fair = p.mapTier != null && p.mapTier <= 16 ? (blight ? Math.round(blightedMapPrice(p.mapTier, blight === 'ravaged', day) ?? 0) || null : mapTierPrice(p.mapTier)) : null
     return { ...blank, kind: 'map', title: p.name ? `${p.name} (${p.typeLine})` : p.typeLine, fairValueChaos: fair, warnings,
       message: warnings.length ? undefined : 'no dangerous map mods' }
+  }
+
+  // Itemised Bestiary beasts (Imprinted Bestiary Orb).
+  const matchedBeast = beastByName.get(p.typeLine.toLowerCase()) ?? (p.name ? beastByName.get(p.name.toLowerCase()) : undefined)
+  if (matchedBeast || p.typeLine === BEAST_ORB_NAME || /\b(?:Family|Genus):\s+/i.test(raw)) {
+    const beastName = matchedBeast?.name ?? (p.name && p.typeLine === BEAST_ORB_NAME ? p.name : p.typeLine)
+    const meta = buildBeastFromGame({ name: beastName, level: p.ilvl || matchedBeast?.minLevel || 83, red: matchedBeast?.red ?? (p.rarity === 'Rare') })
+    if (meta) {
+      const query: SearchBody = { query: { status: { option: 'any' }, stats: [{ type: 'and', filters: [] }], type: meta.name }, sort: { price: 'asc' } }
+      return {
+        ...blank, kind: 'item', title: meta.name,
+        fairValueChaos: beastPriceChaos(meta, day),
+        query,
+        listings: listingsOf(market, query),
+        message: meta.recipe || (meta.family ? `${meta.family} · ${meta.group}` : BEAST_ORB_NAME),
+        approximate: false,
+      }
+    }
   }
 
   // Mercenary Warrants (always price-checked).

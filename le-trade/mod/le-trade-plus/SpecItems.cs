@@ -15,6 +15,7 @@ static class SpecItems
         warning = null;
         if (spec["misc"] is JsonObject misc) return Misc(spec, misc, player, out error);
         if (spec["mercenary"] is JsonObject mercSpec) return BuildMercenaryWarrant(mercSpec, random, out error);
+        if (spec["beast"] is JsonObject beastSpec) return BuildCapturedBeast(beastSpec, random, out error);
         bool corrupted = spec["states"] is JsonArray states && states.Any(s => (string?)s == "corrupted");
         if (spec["gem"] is JsonObject gem)
         {
@@ -74,30 +75,44 @@ static class SpecItems
             else warning = "no Originator implicit in LocalExile's data: shown without it";
         }
         // A real Valdo Map (ValdoMaps.cs parity): MapKeyReliquary + RelicStyle + ContentData + MapKeyData(RewardWord, Area).
-        if (item is not null && spec["valdo"] is JsonObject valdo)
+        // Handle both explicit spec["valdo"] and legacy/migrated MapKeyReliquary specs without valdo payload.
+        if (item is not null && (spec["valdo"] is JsonObject || string.Equals((string?)spec["base"], "Metadata/Items/Maps/MapKeyReliquary", StringComparison.Ordinal)))
         {
-            string rewardName = (string?)valdo["reward"] ?? "";
-            byte foil = (byte)Math.Clamp((int?)valdo["foil"] ?? 1, 0, 255);
-            string? areaId = (string?)valdo["areaId"];
-            ushort? areaHash = (int?)valdo["areaHash"] is int ah && ah > 0 ? (ushort)ah : null;
+            var valdo = spec["valdo"] as JsonObject;
+            string rewardName = (string?)valdo?["reward"] ?? "";
+            if (string.IsNullOrWhiteSpace(rewardName)) rewardName = "Mageblood";
+            byte foil = (byte)Math.Clamp((int?)valdo?["foil"] ?? 1, 0, 255);
+            string? areaId = (string?)valdo?["areaId"];
+            ushort? areaHash = null;
+            if (valdo?["areaHash"] is JsonValue ahVal && ahVal.TryGetValue<int>(out int ah) && ah is > 0 and <= ushort.MaxValue)
+                areaHash = (ushort)ah;
+            if ((areaHash is null || string.IsNullOrWhiteSpace(areaId)) && !string.IsNullOrWhiteSpace(areaId))
+            {
+                var row = GameServer.Core.ClientTables.TableOrEmpty("WorldAreas").FirstOrDefault(r => r.Text("Id") == areaId);
+                if (row.Table is not null && row.UIntOrNull("HASH16") is uint h && h is > 0 and <= ushort.MaxValue)
+                    areaHash = (ushort)h;
+            }
+            if (string.IsNullOrWhiteSpace(areaId) || areaHash is null)
+            {
+                // Deterministic fallback for outcomes like "Twisted Nexus" that have no areaId in world.db.
+                var fallbackAreas = GameServer.Core.ClientTables.TableOrEmpty("WorldAreas")
+                    .Where(r => r.Text("Id") is { Length: > 0 } id && id.StartsWith("MapWorlds", StringComparison.Ordinal)
+                        && r.UIntOrNull("HASH16") is uint fh && fh is > 0 and <= ushort.MaxValue)
+                    .ToList();
+                if (fallbackAreas.Count > 0)
+                {
+                    var picked = fallbackAreas[Math.Abs(StringComparer.OrdinalIgnoreCase.GetHashCode(rewardName)) % fallbackAreas.Count];
+                    areaId = picked.Text("Id");
+                    areaHash = (ushort)picked.UIntOrNull("HASH16")!;
+                }
+            }
             var content = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["valdo.reward"] = rewardName,
                 ["valdo.foil"] = foil.ToString(System.Globalization.CultureInfo.InvariantCulture),
             };
             if (!string.IsNullOrEmpty(areaId)) content["valdo.area"] = areaId;
-            if (areaHash is null && !string.IsNullOrEmpty(areaId))
-            {
-                var row = GameServer.Core.ClientTables.TableOrEmpty("WorldAreas").FirstOrDefault(r => r.Text("Id") == areaId);
-                if (row.Table is not null && row.IntOrNull("HASH16") is int h && h > 0) areaHash = (ushort)h;
-            }
-            uint? rewardWord = null;
-            if (!string.IsNullOrEmpty(rewardName))
-            {
-                var wordRow = GameServer.Core.ClientTables.TableOrEmpty("Words")
-                    .FirstOrDefault(r => string.Equals(r.Text("Text"), rewardName, StringComparison.OrdinalIgnoreCase));
-                if (wordRow.Table is not null && wordRow.IntOrNull("HASH32") is int wh) rewardWord = unchecked((uint)wh);
-            }
+            uint? rewardWord = ResolveValdoRewardWord(rewardName, random);
             item = item with
             {
                 RelicStyle = foil,
@@ -201,6 +216,73 @@ static class SpecItems
         };
     }
 
+    /// <summary>Builds a real <c>Imprinted Bestiary Orb</c> holding a captured beast using LocalExile's Bestiary module.</summary>
+    static Item? BuildCapturedBeast(JsonObject beastSpec, Random random, out string? error)
+    {
+        error = null;
+        int capturableRow = (int?)beastSpec["capturableRow"] ?? -1;
+        int varietyRow = (int?)beastSpec["varietyRow"] ?? 0;
+        int varietyHash = (int?)beastSpec["varietyHash"] ?? 0;
+        byte level = (byte)Math.Clamp((int?)beastSpec["level"] ?? 83, 1, 100);
+        bool red = (bool?)beastSpec["red"] ?? true;
+        string name = (string?)beastSpec["name"] ?? "";
+
+        if (varietyRow <= 0 || capturableRow < 0)
+        {
+            var mvTable = GameServer.Core.ClientTables.TableOrEmpty("MonsterVarieties");
+            var capTable = GameServer.Core.ClientTables.TableOrEmpty("BestiaryCapturableMonsters");
+            if (varietyRow <= 0 && (varietyHash > 0 || name.Length > 0))
+            {
+                var mv = mvTable.FirstOrDefault(r =>
+                    (varietyHash > 0 && r.UIntOrNull("HASH16") == (uint)varietyHash)
+                    || (name.Length > 0 && string.Equals(r.Text("Name"), name, StringComparison.OrdinalIgnoreCase)));
+                if (mv.Table is not null)
+                {
+                    varietyRow = mv.Index;
+                    if (varietyHash <= 0 && mv.UIntOrNull("HASH16") is uint h && h <= ushort.MaxValue)
+                        varietyHash = (int)h;
+                }
+            }
+            if (capturableRow < 0 && varietyRow > 0)
+            {
+                var cap = capTable.FirstOrDefault(r => r.IntOrNull("MonsterVarietiesKey") == varietyRow);
+                if (cap.Table is not null) capturableRow = cap.Index;
+            }
+        }
+        if (varietyRow <= 0)
+        {
+            error = $"unknown beast \"{name}\" (hash {varietyHash}) in LocalExile data";
+            return null;
+        }
+        if (capturableRow < 0) capturableRow = 0;
+
+        var beast = new GameServer.Modules.Bestiary.BestiaryCaptures.Beast(
+            Id: 0,
+            Capture: $"le-trade/beast/{capturableRow}/{random.Next()}",
+            CapturableRow: capturableRow,
+            Variety: (ushort)varietyRow,
+            Level: level,
+            Red: red,
+            Rarity: red ? MonsterRarity.Rare : MonsterRarity.Magic,
+            Mods: [],
+            NameWords: []);
+        var orb = GameServer.Modules.Bestiary.BestiaryItemise.Imprint(Items, beast);
+        if (orb is null)
+        {
+            error = "Imprinted Bestiary Orb base not available in LocalExile data";
+            return null;
+        }
+        if (orb.CapturedVariety == 0 && varietyHash > 0)
+        {
+            var data = orb.ContentData is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(orb.ContentData, StringComparer.Ordinal);
+            data[Item.CapturedMonsterKey] = varietyHash.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            orb = orb with { ContentData = data };
+        }
+        return orb;
+    }
+
     /// <summary>Builds a real <c>MercenaryWarrant</c> item with its <see cref="MercenaryContractData"/> component.</summary>
     static Item? BuildMercenaryWarrant(JsonObject mercSpec, Random random, out string? error)
     {
@@ -228,25 +310,73 @@ static class SpecItems
         };
     }
 
+    /// <summary>Resolves a Valdo Map reward unique's <c>Words.HASH32</c> without signed int32 overflow.
+    /// Matches LocalExile's <c>FoilRewards.NameWord</c> semantics first (exact variant, exact NameKey, named map),
+    /// then falls back to <c>Words</c> using <c>UIntOrNull("HASH32")</c>.</summary>
+    static uint? ResolveValdoRewardWord(string rewardName, Random random)
+    {
+        if (string.IsNullOrWhiteSpace(rewardName)) return null;
+        try
+        {
+            var uniques = global::Game.Uniques;
+            string key = UniqueCatalog.NameKey(rewardName);
+            int variant = rewardName.LastIndexOf(" (", StringComparison.Ordinal);
+            if (variant > 0 && rewardName.EndsWith(')') && uniques.Find(rewardName) is { CreationVariant: not null } chosen
+                && UniqueCatalog.NameKey(chosen.Name).Equals(UniqueCatalog.NameKey(rewardName[..variant]), StringComparison.OrdinalIgnoreCase)
+                && uniques.Create(chosen, random) is { NameWords.Count: > 0 } variantItem)
+                return variantItem.NameWords[0];
+            var exact = uniques.All.FirstOrDefault(d => UniqueCatalog.NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null && uniques.Create(exact, random) is { NameWords.Count: > 0 } exactItem)
+                return exactItem.NameWords[0];
+            if (uniques.NamedMap(rewardName) is { NameWords.Count: > 0 } mapItem)
+                return mapItem.NameWords[0];
+        }
+        catch (Exception) { /* fall back to Words table lookup */ }
+
+        string stripped = rewardName.LastIndexOf(" (", StringComparison.Ordinal) is int p && p > 0 && rewardName.EndsWith(')')
+            ? rewardName[..p] : rewardName;
+        var words = GameServer.Core.ClientTables.TableOrEmpty("Words");
+        var wordRow = words.FirstOrDefault(r => string.Equals(r.Text("Text"), rewardName, StringComparison.OrdinalIgnoreCase));
+        if (wordRow.Table is null && stripped != rewardName)
+            wordRow = words.FirstOrDefault(r => string.Equals(r.Text("Text"), stripped, StringComparison.OrdinalIgnoreCase));
+        return wordRow.Table is not null ? wordRow.UIntOrNull("HASH32") : null;
+    }
+
     /// <summary>A modifiable base ItemCrafter refuses, with the spec's rarity, level, quality and mods (no sockets,
     /// influences or fractures, which such bases do not have).</summary>
     static Item? Plain(ItemCatalog.BaseType type, JsonObject spec, bool corrupted, Random random, out string? error)
     {
+        bool isValdo = string.Equals(type.Id, "Metadata/Items/Maps/MapKeyReliquary", StringComparison.Ordinal);
         var mods = new List<ItemMod>();
         foreach (var m in spec["mods"] as JsonArray ?? [])
         {
             string id = (string?)m?["id"] ?? "";
             if (Items.Mods.ById(id) is not { } mod) { error = $"No mod \"{id}\" in Mods.dat"; return null; }
-            var section = mod.DefaultSection;
+            var section = isValdo ? ModSection.Explicit : mod.DefaultSection;
             if ((string?)m!["section"] is { } s && !Enum.TryParse(s, true, out section)) { error = $"no mod list {s}"; return null; }
             mods.Add(mod.With(section, m["values"] is JsonArray v ? v.Select(x => (int)x!).ToArray() : [], random));
         }
         if (!Enum.TryParse((string?)spec["rarity"] ?? "normal", true, out ItemRarity rarity)) { error = $"no rarity {spec["rarity"]}"; return null; }
+        IReadOnlyList<uint> nameWords = [];
+        if (rarity == ItemRarity.Rare)
+        {
+            if (spec["name"] is JsonArray { Count: >= 2 } nameArr)
+            {
+                var parsed = new List<uint>(nameArr.Count);
+                foreach (var node in nameArr)
+                {
+                    if (node is JsonValue nv && (nv.TryGetValue<uint>(out uint u) || (nv.TryGetValue<ulong>(out ulong ul) && ul <= uint.MaxValue && (u = (uint)ul) == ul)))
+                        parsed.Add(u);
+                }
+                if (parsed.Count >= 2) nameWords = parsed;
+            }
+            if (nameWords.Count == 0) nameWords = Rolls.RareName(type, random);
+        }
         error = null;
         return ItemCatalog.Create(type) with
         {
             ItemLevel = (byte)Math.Clamp((int?)spec["itemLevel"] ?? 84, 1, 100), Quality = (byte)Math.Clamp((int?)spec["quality"] ?? 0, 0, 100),
-            Rarity = rarity, Identified = (bool?)spec["identified"] ?? true, Mods = mods, Corrupted = corrupted,
+            Rarity = rarity, Identified = (bool?)spec["identified"] ?? true, Mods = mods, NameWords = nameWords, Corrupted = corrupted,
         };
     }
 }

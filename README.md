@@ -20,7 +20,7 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.6.4 |
+| **Release** | 0.6.5 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
 | **Optional** | LECE (LocalExile Client Extender `>=1.9.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D), price menu (F8), Live Search toasts/audio, and Merchant/Stash toolbars |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
@@ -48,6 +48,14 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.6.5
+
+- **Faustus Buying & Dialogue Fix**: fixed `MarketPurchases.Open()` to set `player.TalkingTo`, `player.NpcWindowOpen`, and clear `player.NpcListReturn` under `player.Npcs` (fixing silent no-op purchases after LocalExile's `ActiveNpcShop` checkout binding change). Hooked `GameEvents.NpcOptionPicked` ahead of LocalExile's core `Vendors` module so clicking **Faustus → Purchase Items** in the Market Hideout opens the seller's tabs instead of closing the dialogue, and added an in-flight guard against overlapping `Open()` calls.
+- **Valdo / Voidmap Merchant Error Fix**: fixed `System.OverflowException` in `SpecItems.cs` caused by `IntOrNull("HASH32")` on 404/681 Valdo reward uniques whose `Words.HASH32` exceeds `Int32.MaxValue` (now uses `FoilRewards`-equivalent unique lookup with `UIntOrNull("HASH32")` fallback). Added deterministic fallback areas for `"Twisted Nexus"`, preserved `NameWords` and `Explicit` section for Rare `Unmodifiable` bases (`MapKeyReliquary`), rolled `MapSupporterAdditionalModifiers` extra affixes with readable mod descriptions and `tier: 0`, stopped `applySpecials` from mutating maps/warrants/beasts/idols/misc, and wrapped `SpecItems.Build` calls in `try/catch` so a single bad spec can never fail an entire merchant tab or Market fetch.
+- **Server Orphan, Legacy Conflict & WAL Bloat Fix**: unconditionally stops any orphaned legacy `le-trade-bridge` server on startup, ties the Node server to `LE_GATEWAY_PID` on Linux/macOS with clean `PRAGMA wal_checkpoint(TRUNCATE)` shutdown (plus a one-time `ProcessExit` hook), probes port availability **before** opening SQLite (exit code `98` on `EADDRINUSE` so zero WAL pages are appended on conflict), and upgrades the supervisor probe to verify `/api/le/health` (`ok`, `pid`, `modId`) with exponential backoff on rapid exits.
+- **Itemized Beast Trading**: added end-to-end trading for all 51 capturable red beasts (`Imprinted Bestiary Orb` / `Metadata/Items/Currency/CurrencyItemisedCapturedMonster`) via LocalExile's `Bestiary` module (`BestiaryItemise.Imprint`), complete with extracted `beasts.json` recipes, trade category (`monster.beast`), search, valuation, Merchant Tab `Describe`/Autoprice, and Ctrl+D price-checking.
+- **Ctrl+D Price Check Reliability & RU/ZH Clipboard Support**: fixed permanent `_copyUntil` deadlock when `Frame()` pauses/stalls, switched `SendCopy` to LECE 1.9.0 `SendSyntheticInput` (fixing Ctrl-release races; with Win32 `GetAsyncKeyState` fallback), scoped `MouseLeft` capture checks to the card rect so unrelated overlays (`MerchantTabBar`) don't prematurely close the card, and added Russian & Simplified Chinese header/rarity/flag parsing in both `PriceCheckWindow.IsItemText` and `clipboard-parser.ts`.
 
 ## What's new in 0.6.4
 

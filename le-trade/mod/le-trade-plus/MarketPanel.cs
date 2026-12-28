@@ -549,7 +549,17 @@ sealed class MarketPanel(IModContext mod, Func<int> port, MarketPurchases purcha
                     if (reported.Add(offerId)) mod.Log($"market: {offerId} has no game item: {(string?)o["error"]}");
                     continue;
                 }
-                var item = SpecItems.Build(spec, random, out string? error, out string? warning, player);
+                Item? item;
+                string? error, warning;
+                try
+                {
+                    item = SpecItems.Build(spec, random, out error, out warning, player);
+                }
+                catch (Exception ex)
+                {
+                    if (reported.Add(offerId)) mod.Log($"market: {offerId} failed to build: {ex.GetType().Name}: {ex.Message}");
+                    continue;
+                }
                 if (item is null)
                 {
                     if (reported.Add(offerId)) mod.Log($"market: {offerId} not built: {error}");

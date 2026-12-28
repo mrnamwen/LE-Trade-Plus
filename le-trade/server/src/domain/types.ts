@@ -40,6 +40,19 @@ export interface MercenaryMeta {
   flavourHash?: number
 }
 
+export interface BeastMeta {
+  capturableRow: number
+  varietyRow: number
+  varietyHash: number
+  name: string
+  family: string
+  group: string
+  genus?: string
+  red: boolean
+  level: number
+  recipe?: string
+}
+
 export interface Item {
   id: string
   name: string
@@ -57,6 +70,8 @@ export interface Item {
   map?: { tier: number; reward?: Item; iiq?: number; iir?: number; pack?: number; blight?: 'blighted' | 'ravaged'; originator?: boolean; valdo?: ValdoMeta }
   /** A Mercenary Warrant (mercenary.ts). */
   mercenary?: MercenaryMeta
+  /** An itemised Bestiary beast (beasts.ts, Imprinted Bestiary Orb). */
+  beast?: BeastMeta
   /** A non-equipment item (misc.ts): its group and base id (items/misc.json). */
   misc?: { group: string; base: string }
   /** Trade category id (e.g. armour.boots); uniques carry it, rares derive it from slot. */

@@ -30,6 +30,7 @@ jobs:
             src/GameServer.Modding
             src/GameServer.Storage
             Modules/Core/Game
+            Modules/Core/Content/Bestiary
             Modules/Core/Content/Blight
             Modules/Core/Content/Breach
             Modules/Core/Content/Expedition

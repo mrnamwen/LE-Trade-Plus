@@ -2,6 +2,7 @@
 // LE_BRIDGE (simulated | localexile: purchases go into the game), LE_LOCALEXILE_DIR (the LocalExile folder),
 // LE_MARKET_CONSOLE (1: open the Market console window on start; default: on with npm run dev, off otherwise).
 // With --le-cli <command> it runs a dev command against a running server instead (src/dev/le-cli.ts).
+import net from 'node:net'
 import { DatabaseSync } from 'node:sqlite'
 import cors from '@fastify/cors'
 import Fastify from 'fastify'
@@ -44,8 +45,32 @@ if (cli >= 0) {
   process.exit(0)
 }
 
+const LISTEN_PORT = Number(process.env.PORT ?? 3000)
+const LISTEN_HOST = process.env.HOST ?? '0.0.0.0'
+
+// Probe port availability BEFORE opening SQLite so EADDRINUSE conflicts never append uncheckpointed WAL pages.
+await new Promise<void>((resolve, reject) => {
+  const probe = net.createServer()
+  probe.once('error', (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`[le-trade-plus] port ${LISTEN_PORT} on ${LISTEN_HOST} is already in use; exiting before opening SQLite`)
+      process.exit(98)
+    }
+    reject(err)
+  })
+  probe.listen({ port: LISTEN_PORT, host: LISTEN_HOST, exclusive: true }, () => {
+    probe.close(() => resolve())
+  })
+})
+
 const app = Fastify({ logger: { level: 'info' }, maxParamLength: 1000 }) // fetch/:ids carries up to 10 ids
 await app.register(cors, { origin: true })
+app.get('/api/le/health', { logLevel: 'warn' }, async () => ({
+  ok: true,
+  pid: process.pid,
+  modId: process.env.LE_MOD_ID ?? 'le-trade-plus',
+  port: LISTEN_PORT,
+}))
 
 const db = new DatabaseSync(DB_FILE)
 // WAL: the Market Stock is saved every tick (stock-store.ts); a commit then only appends to the log instead of rewriting
@@ -148,8 +173,33 @@ setInterval(() => {
   }
 }, 5000).unref()
 setInterval(() => { try { wealth.tick() } catch (e) { app.log.warn(`wealth: ${(e as Error).message}`) } }, 60_000).unref()
-// Ctrl+C / stop: the last seconds of the market are saved too (a killed process loses at most one tick).
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => { try { market.save(); db.close() } finally { process.exit(0) } })
+// Ctrl+C / stop: save the last seconds of the market and truncate WAL cleanly.
+let shuttingDown = false
+function shutdownAndExit(code = 0): void {
+  if (shuttingDown) return
+  shuttingDown = true
+  try {
+    market.save()
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    db.close()
+  } catch { /* best-effort shutdown */ }
+  finally { process.exit(code) }
+}
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => shutdownAndExit(0))
+
+// Parent watchdog (Linux/macOS companion to Windows job objects): exit cleanly if the Gateway dies.
+const gatewayPid = Number(process.env.LE_GATEWAY_PID ?? 0)
+if (Number.isInteger(gatewayPid) && gatewayPid > 0 && gatewayPid !== process.pid) {
+  setInterval(() => {
+    try { process.kill(gatewayPid, 0) }
+    catch (err: any) {
+      if (err?.code === 'ESRCH') {
+        app.log.info(`gateway pid ${gatewayPid} exited; shutting down cleanly`)
+        shutdownAndExit(0)
+      }
+    }
+  }, 3000).unref()
+}
 
 const exchange = new Exchange(rates, bridge)
 // The browser can select the account itself, while Faustus always sends the buying character.
@@ -177,8 +227,8 @@ app.log.info(`trade UI at /trade/search/${LEAGUE}`)
 // Start page: the trade search.
 app.get('/', async (_req, reply) => reply.redirect(`/trade/search/${encodeURIComponent(LEAGUE)}`))
 
-await app.listen({ port: Number(process.env.PORT ?? 3000), host: process.env.HOST ?? '0.0.0.0' })
+await app.listen({ port: LISTEN_PORT, host: LISTEN_HOST })
 // The Market console: a window that shows the market simulation live (sales, buyers, prices).
 if (process.env.LE_MARKET_CONSOLE === '1' || (process.env.LE_MARKET_CONSOLE === undefined && process.argv.includes('--web-dev'))) {
-  try { app.log.info(openMarketConsole(Number(process.env.PORT ?? 3000))) } catch (e) { app.log.warn(`market console: ${(e as Error).message}`) }
+  try { app.log.info(openMarketConsole(LISTEN_PORT)) } catch (e) { app.log.warn(`market console: ${(e as Error).message}`) }
 }

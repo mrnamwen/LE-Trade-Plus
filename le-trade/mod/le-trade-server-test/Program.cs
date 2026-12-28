@@ -54,6 +54,9 @@ try
             throw new Exception("Language setting was not updated");
         using var home = await http.GetAsync("/");
         home.EnsureSuccessStatusCode();
+        var health = await http.GetFromJsonAsync<JsonObject>("/api/le/health");
+        if ((bool?)health?["ok"] != true || (int?)health?["pid"] != pid || (string?)health?["modId"] != BridgePaths.ModId)
+            throw new Exception($"Unexpected /api/le/health payload: {health}");
         var item = new
         {
             name = "Nametaker", baseName = "Graceful Sword", rarity = "unique", ilvl = 80,

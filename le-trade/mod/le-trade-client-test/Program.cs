@@ -162,6 +162,11 @@ var craftEvZh = LiveAlertClient.ParseEnvelope("craft_order", """{"type":"craft_o
 Assert(craftEvZh is { Kind: "craft_order" } && craftEvZh.Title.Contains("制造订单"), "SSE craft_order (zh)");
 ClientLocale.SetForTests(false);
 
+Assert(PriceCheckWindow.IsItemText("Класс предмета: Ботинки\nРедкость: Редкий\n--------\nУровень предмета: 84"), "IsItemText accepts Russian headers");
+Assert(PriceCheckWindow.IsItemText("物品类: 鞋子\n稀 有 度: 稀有\n--------\n物品等级: 84"), "IsItemText accepts Simplified Chinese headers");
+Assert(PriceCheckWindow.IsItemText("Rarity: Rare\nDread Spark\n--------\nItem Level: 84"), "IsItemText accepts English headers");
+Assert(!PriceCheckWindow.IsItemText("just random clipboard text"), "IsItemText rejects plain text");
+
 Console.WriteLine("all passed");
 
 sealed class TestMod(Action<bool> sendCopy) : IClientMod
