@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using GameServer.Core.Protocol.Instance;
@@ -18,7 +19,39 @@ namespace LeTrade.Bridge;
 sealed class MerchantSales(IModContext mod, PriceNotes notes)
 {
     static readonly string NoticeFolder = BridgePaths.Notices;
+    static readonly object ReadyToken = new();
     readonly ConcurrentDictionary<string, Lock> _noticeLocks = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConditionalWeakTable<Player, object> _ready = new();
+
+    internal void SeedAlreadyOnline()
+    {
+        foreach (var p in Program.InGame.Keys)
+            if (p.HasClient && !p.Closed && !p.LeavingArea) _ready.AddOrUpdate(p, ReadyToken);
+    }
+
+    public Task OnClientReady(Player player)
+    {
+        if (player.HasClient && !player.Closed && !player.LeavingArea) _ready.AddOrUpdate(player, ReadyToken);
+        return Task.CompletedTask;
+    }
+
+    internal bool IsClientReady(Player player) => _ready.TryGetValue(player, out _);
+
+    /// <summary>Pushes a Merchant Tab delta (S→C 0x00bf) ONLY if this connection has already sent that tab via
+    /// <c>C→S 0x00c7</c> (<c>HasTabSent</c>). Never calls <c>SendTabChange</c> / <c>EnsureTabLoaded</c> on a trade
+    /// stash: in campaign towns, combat maps, visited hideouts, and endgame towns before opening Manage Shop,
+    /// <c>S→C 0x0021</c> sends zero trade tabs so <c>S→C 0x00c8 (kind=2)</c> writes to <c>nullptr + tab*0x68 + 0x28</c>
+    /// (<c>0xC0000005</c> in Game.exe <c>FUN_142150ae0</c> case <c>0x3b</c> → <c>FUN_142177060</c>). Matches
+    /// LocalExile's <c>VendorsFeature.NotifyAsyncTradeOwnerSale</c>; unloaded tabs read the updated stash on open.</summary>
+    internal static async Task SendTradeTabChangeIfLoaded(Player player, AccountStash trade, int tab,
+        IReadOnlyList<uint> gone, IReadOnlyList<InventoryItem> now, string label)
+    {
+        if (player.Closed || player.LeavingArea || !player.HasClient || tab < 0 || tab >= trade.Count) return;
+        if (!HasTabSent(player, trade, tab)) return;
+        await PlayerOf(player).Send(
+            InstanceItems.InventoryChange(trade.InventoryOf(tab), trade.NextRevision(tab), gone, now),
+            label);
+    }
 
     /// <summary>One sale to tell the seller's client about.</summary>
     sealed record Notice(int Tab, uint ItemId, string ItemName, string Price, ulong Timestamp, uint CurrencyHash, uint Amount, string? Text = null);
@@ -95,7 +128,7 @@ sealed class MerchantSales(IModContext mod, PriceNotes notes)
 
     public static string NameOf(Item item)
     {
-        string? name = item.NameWords.Count > 0 ? Rolls.NameOf(item.NameWords) : null;
+        string? name = item.NameWords.Count > 0 ? Rolls.NameOf(item.NameWords)?.Trim() : null;
         string? type = Program.Items.ByHash(item.TypeHash)?.Name;
         return string.Join(" ", new[] { name, type }.Where(s => !string.IsNullOrEmpty(s)));
     }
@@ -104,11 +137,13 @@ sealed class MerchantSales(IModContext mod, PriceNotes notes)
     /// gets the line, the Earnings show the new balance, and the chat says what sold.</summary>
     public async Task Deliver(Player player, AccountStash trade, string key)
     {
+        if (player.Closed || player.LeavingArea || !player.HasClient || !IsClientReady(player)) return;
         string file = Path.Combine(NoticeFolder, MerchantShops.FileName(key));
         if (!File.Exists(file)) return;
         List<Notice> pending;
         lock (LockOf(key))
         {
+            if (!File.Exists(file)) return;
             try
             {
                 pending = JsonSerializer.Deserialize<List<Notice>>(File.ReadAllText(file)) ?? [];
@@ -121,7 +156,7 @@ sealed class MerchantSales(IModContext mod, PriceNotes notes)
         foreach (var n in pending)
         {
             if (n.Tab >= 0 && n.Tab < trade.Count)
-                await SendTabChange(player, trade, n.Tab, [n.ItemId], [], $"le-trade-plus: {n.ItemName} sold, leaves Merchant Tab {n.Tab}");
+                await SendTradeTabChangeIfLoaded(player, trade, n.Tab, [n.ItemId], [], $"le-trade-plus: {n.ItemName} sold, leaves Merchant Tab {n.Tab}");
             await me.Tell(n.Text ?? $"{n.ItemName} has sold for {n.Price}.");
         }
         // The history and the balance as they are now (the client keeps its own copy of the history once loaded).

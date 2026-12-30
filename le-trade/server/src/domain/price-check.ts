@@ -15,7 +15,7 @@ import { mapTierPrice } from './maps.ts'
 import { blightedMapPrice, entryPrice, miscData } from './misc.ts'
 import { historyKey, historyLabel, type HistoryPoint } from './history.ts'
 import { uniquePriceAt } from './ninja.ts'
-import { uniqueByName } from './catalog.ts'
+import { findCatalogUnique } from './catalog.ts'
 import { fairValueChaos } from './valuation.ts'
 import { timelessSummary, type TimelessSummary } from './timeless.ts'
 import { idolBaseByName, idolFairValueChaos } from './idols.ts'
@@ -165,7 +165,7 @@ const exchangeByName = new Map(Object.entries(exchangeData?.items ?? {}).reverse
 /** A divination card Faustus does not trade: its share of the unique a full set turns in for (the line under the stack size). */
 function cardReward(raw: string, p: ParsedText, day: number): { name: string; each: number } | null {
   const name = /Stack Size: .*\r?\n-{8,}\r?\n(.+)/.exec(raw)?.[1].trim()
-  const unique = name ? uniqueByName.get(name) : undefined
+  const unique = findCatalogUnique(name)
   const price = unique ? uniquePriceAt(unique.name, unique.base, day) : null
   return price && p.stack ? { name: unique!.name, each: price / p.stack.max } : null
 }
@@ -189,7 +189,7 @@ export function priceCheck(raw: string, market: Market): PriceCheck {
     }
     if (rewardMatch) {
       const rewardName = rewardMatch[1].trim()
-      const unique = uniqueByName.get(rewardName)
+      const unique = findCatalogUnique(rewardName)
       const uPrice = unique ? uniquePriceAt(unique.name, unique.base, day) : null
       const fair = uPrice != null ? Math.max(15, Math.round(uPrice * (isVoid ? 0.35 : 0.90))) : null
       return {

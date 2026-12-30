@@ -106,7 +106,7 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
                 continue;
             }
             if (trade.SetItemNote(tab, id, note) is not { } priced) continue;
-            await SendTabChange(player, trade, tab, [priced.Id], [priced], $"le-trade-plus: auto price \"{note}\" on item {id}");
+            await MerchantSales.SendTradeTabChangeIfLoaded(player, trade, tab, [priced.Id], [priced], $"le-trade-plus: auto price \"{note}\" on item {id}");
             mod.Log($"merchant tab of {key}: auto price \"{note}\" on item {id}");
         }
     }
@@ -178,7 +178,7 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
                 (changedByTab.TryGetValue(tab, out var list) ? list : changedByTab[tab] = []).Add(updated);
             }
         }
-        // Push visual updates on the player's own AreaTick (never from the scan timer thread) and only in town/hideout.
+        // Push visual updates on the player's own AreaTick (never from the scan timer thread), only if the tab is loaded.
         if (changedByTab.Count > 0)
         {
             if (queueLater is not null)
@@ -186,13 +186,13 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
                 queueLater(player, async p =>
                 {
                     foreach (var (tab, changed) in changedByTab)
-                        await SendTabChange(p, trade, tab, [.. changed.Select(c => c.Id)], changed, $"le-trade-plus: batch autoprice ({changed.Count} items) tab {tab}");
+                        await MerchantSales.SendTradeTabChangeIfLoaded(p, trade, tab, [.. changed.Select(c => c.Id)], changed, $"le-trade-plus: batch autoprice ({changed.Count} items) tab {tab}");
                 });
             }
-            else if (InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null)
+            else
             {
                 foreach (var (tab, changed) in changedByTab)
-                    await SendTabChange(player, trade, tab, [.. changed.Select(c => c.Id)], changed, $"le-trade-plus: batch autoprice ({changed.Count} items) tab {tab}");
+                    await MerchantSales.SendTradeTabChangeIfLoaded(player, trade, tab, [.. changed.Select(c => c.Id)], changed, $"le-trade-plus: batch autoprice ({changed.Count} items) tab {tab}");
             }
         }
         string msg = $"Autopriced {pricedCount} item(s)" + (skippedCount > 0 ? $" ({skippedCount} skipped)" : "") + (Math.Abs(factor - 1.0) > 0.005 ? $" at {Math.Round(factor * 100)}%" : "") + ".";
@@ -215,9 +215,9 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
         catch (InvalidOperationException) { return; } // SSF, refused by the stash itself
         KeepNotes(player, trade);
         // Sales LE.trade carried out since the last look (phase B): tell this client before reading the tab again.
-        // Only in town or a hideout: the same push in a map crashed the client (0xC0000005, player report 2026-12-20).
-        // The notices stay queued on disk until then; the sale itself is already done.
-        if (InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null) await sales.Deliver(player, trade, key);
+        // Safe in every area (campaign towns, endgame towns, maps, visited and own hideouts) once ClientReady fires:
+        // SendTradeTabChangeIfLoaded never emits S→C 0x00c8 (kind=2) for unloaded trade tabs.
+        await sales.Deliver(player, trade, key);
         var catalog = ItemsFor(player);
         await AutoPrice(player, trade, key, catalog);
         var items = new JsonArray();
@@ -233,7 +233,7 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
                     && now - pending.At < CursorNoteMs && trade.SetItemNote(tab, placed.Id, pending.Note) is { } priced)
                 {
                     placed = priced;
-                    await SendTabChange(player, trade, tab, [priced.Id], [priced], $"le-trade-plus: price \"{pending.Note}\" kept on item {priced.Id}");
+                    await MerchantSales.SendTradeTabChangeIfLoaded(player, trade, tab, [priced.Id], [priced], $"le-trade-plus: price \"{pending.Note}\" kept on item {priced.Id}");
                     mod.Log($"merchant tab of {key}: kept the price \"{pending.Note}\" set on the cursor for item {priced.Id}");
                 }
                 var item = placed.Item;
@@ -348,7 +348,7 @@ sealed partial class MerchantShops(IModContext mod, PriceNotes notes, MerchantSa
         {
             ["base"] = type?.Id,
             ["baseName"] = type?.Name,
-            ["name"] = item.NameWords.Count > 0 ? Rolls.NameOf(item.NameWords) : null,
+            ["name"] = item.NameWords.Count > 0 ? Rolls.NameOf(item.NameWords)?.Trim() : null,
             ["rarity"] = item.Rarity.ToString().ToLowerInvariant(),
             ["ilvl"] = item.ItemLevel,
             ["quality"] = item.Quality,

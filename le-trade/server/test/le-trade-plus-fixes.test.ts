@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { ascendancyNotables, catalogUniques } from '../src/domain/catalog.ts'
 import { fromGameItem } from '../src/domain/game-item.ts'
-import { findBase, parseItemText } from '../src/domain/clipboard-parser.ts'
+import { findBase, matchMods, parseItemText, toGameItem } from '../src/domain/clipboard-parser.ts'
 import { rollUnique } from '../src/domain/generator.ts'
 import { toGiveSpec } from '../src/domain/item-spec.ts'
 import { itemJson } from '../src/api/item-json.ts'
@@ -14,6 +14,7 @@ import { SimulatedInventory } from '../src/domain/bridge.ts'
 import { RateSource } from '../src/domain/rates.ts'
 import { phaseTable } from '../src/domain/data.ts'
 import { fairValueChaos } from '../src/domain/valuation.ts'
+import { playerMinutes } from '../src/domain/agents/buyers.ts'
 import { Rng } from '../src/domain/rng.ts'
 
 test('Rathpith Globe has Foulborn mods and Market unique stock rolls Foulborn copies', () => {
@@ -151,6 +152,92 @@ test('all 9 Demigod uniques work in fromGameItem, toGiveSpec, autoPriceNotes, an
     const clip = parseItemText(`Rarity: Unique\n${u.name}\n${u.base}\n--------\nItem Level: 84`)
     const found = findBase(clip)
     assert.equal(found?.id, u.baseId, `findBase failed for ${u.name} (${u.base})`)
+  }
+})
+
+test('Demigod\'s Immortality and other native Words.dat unique name mismatches normalize and sell', () => {
+  const phase = phaseTable.phases.find(p => p.id === 'week1') ?? phaseTable.phases[0]
+  const rates = new RateSource()
+  rates.setDay(phase.leagueDay)
+  const g = {
+    base: 'Metadata/Items/Armours/Helmets/HelmetDemigods1',
+    baseName: 'Golden Visage',
+    name: "Demigod's Immortality ",
+    rarity: 'unique' as const,
+    ilvl: 84, quality: 0, identified: true, corrupted: false, mirrored: false, split: false,
+    synthesised: false, fractured: 0, stack: 1, influences: [], sockets: [],
+    mods: [
+      { id: 'AllResistancesImplictHelmetDemigods1', section: 'implicit' as const, values: [15] },
+      { id: 'AllAttributesUnique__19', section: 'explicit' as const, values: [25] },
+      { id: 'ActorSizeUnique__3', section: 'explicit' as const, values: [20] },
+    ],
+  }
+  const item = fromGameItem(g, 'demi-immortality')
+  assert.equal(item.name, "Demigod's Immortality")
+  assert.equal(item.baseType, 'Golden Visage')
+  assert.equal(item.category, 'armour.helmet')
+  assert.equal(toGiveSpec(item).base, 'Metadata/Items/Armours/Helmets/HelmetDemigods1')
+
+  const fair = fairValueChaos(item, phase)
+  assert.ok(fair > rates.chaosPer('mirror'), `expected fairValueChaos > 1 mirror, got ${fair}`)
+  const notes = autoPriceNotes(
+    { fairValue: it => fairValueChaos(it, phase), toChaos: p => p.amount * rates.chaosPer(p.currency) },
+    [{ itemId: 1, item: g }],
+  )
+  assert.match(notes[1], /^~price [1-9]\d* (divine|mirror)$/)
+  const [, amtStr, cur] = notes[1].split(' ')
+  const ask = Number(amtStr) * rates.chaosPer(cur)
+  assert.ok(Number.isFinite(playerMinutes(item, ask, fair, phase)), 'expected finite sell wait for Demigod\'s Immortality')
+
+  const db = new DatabaseSync(':memory:')
+  const market = new Market(db, new SimulatedInventory(db), rates, 99, { persist: false })
+  market.setPhase(phase.id)
+  const sync = market.syncMerchantTab({
+    account: 'Kuddel', league: 'Standard', character: 'Kuddel',
+    items: [{
+      itemId: 42, tab: 0, x: 0, y: 0, note: '~price 2 mirror',
+      price: { amount: 2, currency: 'mirror' },
+      item: g,
+    }],
+  })
+  assert.equal(sync.listed, 1, `expected listed=1, skipped=${sync.skipped.join('; ')}`)
+  assert.equal(sync.skipped.length, 0)
+  const offer = market.offers.get('game:Kuddel@Standard:42')
+  assert.ok(offer, 'expected Demigod\'s Immortality offer in market')
+  assert.equal(offer.item.name, "Demigod's Immortality")
+  assert.ok(offer.sellAt !== undefined, 'expected offer.sellAt to be scheduled')
+
+  const clip = parseItemText("Rarity: Unique\nDemigod's Immortality \nGolden Visage\n--------\nItem Level: 84\n--------\n+15% to all Elemental Resistances (implicit)\n--------\n+25 to all Attributes\n20% increased Character Size")
+  assert.ok(clip)
+  const clipBase = findBase(clip)
+  assert.equal(clipBase?.id, 'Metadata/Items/Armours/Helmets/HelmetDemigods1')
+  const matched = matchMods(clip, clipBase)
+  const clipGameItem = toGameItem(clip, clipBase, matched)
+  assert.ok(clipGameItem)
+  assert.equal(fromGameItem(clipGameItem, 'clip-immortality').name, "Demigod's Immortality")
+
+  const nativeMismatches: [string, string][] = [
+    ['Jack, The Axe', 'Jack, the Axe'],
+    ['Tasalio\u2019s Sign', "Tasalio's Sign"],
+    ['Replica Tasalio\u2019s Sign', "Replica Tasalio's Sign"],
+    ['Ngamahu\u2019s Sign', "Ngamahu's Sign"],
+    ['Veruso\u2019s Battering Rams', "Veruso's Battering Rams"],
+    ['Emperor\u2019s Vigilance', "Emperor's Vigilance"],
+    ['Witchhunter\u2019s Judgment', "Witchhunter's Judgment"],
+    ['Mercenary\u2019s Lot', "Mercenary's Lot"],
+    ['Leadership\u2019s Price', "Leadership's Price"],
+  ]
+  for (const [nativeName, canonicalName] of nativeMismatches) {
+    const u = catalogUniques.find(x => x.name === canonicalName)
+    assert.ok(u, `missing catalog unique ${canonicalName}`)
+    const it = fromGameItem({
+      base: u.baseId, baseName: u.base, name: nativeName, rarity: 'unique',
+      ilvl: 84, quality: 0, identified: true, corrupted: false, mirrored: false, split: false,
+      synthesised: false, fractured: 0, stack: 1, influences: [], sockets: [], mods: [],
+    }, `norm-${canonicalName}`)
+    assert.equal(it.name, canonicalName, `expected ${nativeName} -> ${canonicalName}`)
+    assert.equal(toGiveSpec(it).base, u.baseId)
+    assert.ok(fairValueChaos(it, phase) > 0)
   }
 })
 

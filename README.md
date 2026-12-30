@@ -20,7 +20,7 @@ official Grinding Gear Games product, and neither is LE.trade Plus.
 | | |
 |---|---|
 | **Mod** | `le-trade-plus` (LE.trade Plus) |
-| **Release** | 0.6.7 |
+| **Release** | 0.6.8 |
 | **Needs** | LocalExile `0.10.0-beta`, game client 3.29.3c or 3.29.3d |
 | **Optional** | LECE (LocalExile Client Extender `>=1.9.0 <2.0.0`, built against `1.9.0`) for price check (Ctrl+D), price menu (F8), Live Search toasts/audio, and Merchant/Stash toolbars |
 | **Incompatible with** | `le-trade-bridge` (disable/remove the original before enabling LE.trade Plus) |
@@ -48,6 +48,11 @@ Download `le-trade-plus-<version>.zip` from the [releases](../../releases) and u
 
 Remove the mod in Waypoint (or delete `Mods/Binaries/le-trade-plus/`). To undo the client patch first, turn the
 setting "Turn off the client's Trade Market rate limit" off and start the game once. Market data stays in `data/mods/le-trade-plus/`.
+
+## What's new in 0.6.8
+
+- **Campaign Town / Map / Visited Hideout Merchant Tab Sale Crash Fix**: fixed a native PoE `3.29.3c`/`3.29.3d` client crash (`0xC0000005`) when a Merchant Tab sale notice was delivered outside your own hideout (such as in campaign towns, visited hideouts, maps, or endgame towns before opening Manage Shop). `MerchantSales.Deliver` and four `MerchantShops` paths previously called `Game.SendTabChange` on trade tabs, which forced `S→C 0x00c8 (kind=2)` on unloaded tabs while the client's `TradeTabs` vector was empty (`S→C 0x0021` only sends `tradeTabs` in your own hideout), causing an unchecked null-base write at `tab * 0x68 + 0x28`. All five trade-tab update paths now use `MerchantSales.SendTradeTabChangeIfLoaded` (sending `S→C 0x00bf` only when `HasTabSent` is already true, matching LocalExile's `VendorsFeature.NotifyAsyncTradeOwnerSale`), and `MerchantSales.Deliver` waits for `ClientReady` so live Faustus sale popups (`0x02ad` / `0x02ae`) now work safely across campaign towns, maps, and hideouts.
+- **Demigod's Immortality & Native Unique Name Fix**: fixed `Demigod's Immortality` (`Golden Visage`) failing to list, autoprice, or sell in Merchant Tabs due to a trailing space in GGG's `client.db` `Words` table (`"Demigod's Immortality "`, row 1184). `MerchantShops.Describe` and `MerchantSales.NameOf` now trim `Rolls.NameOf`, and `catalog.ts` adds `normalizeUniqueName` / `findCatalogUnique` (trimming whitespace, normalizing typographic apostrophes, and matching case-insensitively) used by `fromGameItem`, `clipboard-parser.ts`, and `price-check.ts`. This also fixes canonical matching and pricing for the nine other uniques whose `Words.dat` names differ by typographic apostrophes or casing (`Jack, The Axe`, `Tasalio’s Sign`, `Replica Tasalio’s Sign`, `Ngamahu’s Sign`, `Veruso’s Battering Rams`, `Emperor’s Vigilance`, `Witchhunter’s Judgment`, `Mercenary’s Lot`, and `Leadership’s Price`).
 
 ## What's new in 0.6.7
 

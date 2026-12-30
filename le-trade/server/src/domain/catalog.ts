@@ -85,6 +85,37 @@ export const rareWords = load<{ list: number; key: number; text: string; spawn?:
 export const veiledMods =load<{ id: string; name: string; generation: number; trade: string | null }[]>('veiled.json')
 export const uniqueByName = new Map(catalogUniques.map(u => [u.name, u]))
 
+/** Normalizes a native/clipboard unique name for catalog lookup: trims whitespace (e.g. "Demigod's Immortality "),
+ *  converts typographic apostrophes (e.g. "Leadership’s Price") to ASCII, and lowercases (e.g. "Jack, The Axe"). */
+export function normalizeUniqueName(name: string): string {
+  return name.trim().replace(/[\u2018\u2019\u02bc]/g, "'").toLowerCase()
+}
+
+const uniquesByNormName = new Map<string, CatalogUnique[]>()
+for (const u of catalogUniques) {
+  const k = normalizeUniqueName(u.name)
+  let list = uniquesByNormName.get(k)
+  if (!list) { list = []; uniquesByNormName.set(k, list) }
+  list.push(u)
+}
+
+/** Finds a CatalogUnique by name (tolerant of trailing whitespace, typographic apostrophes, and case),
+ *  narrowing by baseId or base name when provided. */
+export function findCatalogUnique(name: string | null | undefined, baseId?: string | null, baseName?: string | null): CatalogUnique | undefined {
+  if (!name) return undefined
+  const list = uniquesByNormName.get(normalizeUniqueName(name))
+  if (!list) return undefined
+  if (baseId) {
+    const hit = list.find(u => u.baseId === baseId)
+    if (hit) return hit
+  }
+  if (baseName) {
+    const hit = list.find(u => u.base === baseName)
+    if (hit) return hit
+  }
+  return list[0]
+}
+
 const UNIQUE_BASE_CLASS: Record<string, string> = {
   'armour.helmet': 'Helmet',
   'armour.chest': 'Body Armour',

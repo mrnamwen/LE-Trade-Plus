@@ -6,18 +6,19 @@
 - **Mod Identity**:
   - ID: `le-trade-plus`
   - Display Name: `LE.trade Plus`
-  - Version: `0.6.7`
-  - Tag: `le-trade-plus-v0.6.7`
-  - ZIP: `le-trade-plus-0.6.7.zip` (both `le-trade-plus.dll` and `le-trade-plus.Client.dll` at ZIP root)
+  - Version: `0.6.8`
+  - Tag: `le-trade-plus-v0.6.8`
+  - ZIP: `le-trade-plus-0.6.8.zip` (both `le-trade-plus.dll` and `le-trade-plus.Client.dll` at ZIP root)
   - Target LocalExile: `0.10.0-beta` (**always** build release ZIPs against a detached `LocalExile@v0.10.0-beta` worktree, never `main`)
   - LECE SDK: `>=1.9.0 <2.0.0` (built & verified against published `LocalExile.Client.Sdk.1.9.0.nupkg`)
-  - Release archive: `le-trade-plus-0.6.7.zip` (13,018,080 bytes, SHA-256 `0545806c23ce7e33ac6029980301fd517926b3b48fb94645fa8757e06f9e7d66`)
+  - Release archive: `le-trade-plus-0.6.8.zip` (12,987,476 bytes, SHA-256 `a098ea7fd103935f8939b745beebb912fe661f3a3554be06b834649f7b5c0f17`)
   - Incompatible with: `le-trade-bridge`
   - Dependencies: `Game`, `Social`, `Bestiary`, `Blight`, `Breach`, `Expedition`, `Incursion`, `Mercenary`, `Sanctum`, `Ultimatum`
   - Data directory: `data/mods/le-trade-plus/` (one-time non-destructive copy from `data/mods/le-trade-bridge/` if no `le-trade.db` yet)
-- **Verification (0.6.7)**:
+- **Verification (0.6.8)**:
   - `dotnet build` (`le-trade-plus` + `le-trade-client`, Release, `LocalExile@v0.10.0-beta`, LECE SDK 1.9.0): 0 warnings, 0 errors
   - `LocalExile/Archives` (`2cb219fd`) `discover.py check --local --zip`: passed
-  - `npm run typecheck`, `npm test -w server` (48 test files), live `SpecItems.Build` against `LocalExile@v0.10.0-beta` `client.db` (64/64 Mercenary Warrant builds + legacy healing + exact round-trip): passed
+  - `npm run typecheck`, `npm test -w server` (232 passed, 0 failed before Demigod test; targeted `autoprice.test.ts` + `le-trade-plus-fixes.test.ts` 11/11 passed after), `le-trade-exchange-test`, `le-trade-server-test`: passed
+  - IL & reflection verification against `LocalExile@v0.10.0-beta`: 0 `Game.SendTabChange` calls in `MerchantSales`/`MerchantShops`, `HasTabSent`/`InventoryChange`/`ClientReady` verified, 184 types / 1000 methods / 1076 MemberReferences resolved
 - **Layout**: Collection layout (`mods.json` + `mods/le-trade-plus/`) so both Waypoint Community Browse (`LocalExile/Archives`) and custom repository Browse (`ModRepository.cs`) work.
 - **Localization**: PR #34 (`maoniufei/LE-Trade` `feat/i18n-zh-overlay`) merged; in-game C# bridge and LECE client Chinese strings gated behind `language` setting (`auto` / `en` / `zh`, default `auto` following `DatTables.ActiveLanguage`).

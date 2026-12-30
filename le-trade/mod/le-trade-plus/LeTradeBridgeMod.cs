@@ -211,6 +211,8 @@ public sealed class LeTradeBridgeMod : IMod, IDisposable
         GameEvents.EnterMessages.Add(id, Greet);
         var notes = new PriceNotes(Path.Combine(mod.Folder, "server"));
         _sales = new MerchantSales(mod, notes);
+        _sales.SeedAlreadyOnline();
+        GameEvents.ClientReady.Add(id, _sales.OnClientReady);
         _shops = new MerchantShops(mod, notes, _sales, () => _choices.Port);
         GameEvents.AreaTick.Add(id, GameEvents.Always(_shops.Tick));
         GameEvents.Packet(InstanceItems.SetItemNoteId).Add(id, _shops.OnSetNote);

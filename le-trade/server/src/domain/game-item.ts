@@ -2,7 +2,7 @@
 // becomes an LE.trade Item: the same lines, trade ids, properties and stats a generated item has, so search and Fair Value
 // work on it. The inverse of item-spec.ts (toGiveSpec).
 import { asSection, sectionLines, slotOf } from './generator.ts'
-import { affixRules, baseByName, baseTier, catalogBases, catalogUniques, effectOf, withEffect, catalogMods, computeProps, computeStats, pools, renderMod, uniqueByName, uniqueOnlyBase, veiledMods, type CatalogMod } from './catalog.ts'
+import { affixRules, baseByName, baseTier, catalogBases, effectOf, withEffect, catalogMods, computeProps, computeStats, findCatalogUnique, pools, renderMod, uniqueOnlyBase, veiledMods, type CatalogMod } from './catalog.ts'
 import { gemByName, gemItem } from './gems.ts'
 import { miscEntry, miscItem } from './misc.ts'
 import { idolBaseById, idolBaseByName, idolModById } from './idols.ts'
@@ -92,13 +92,13 @@ export function fromGameItem(g: GameItem, id: string): Item {
     }
   }
   // Corpses, embers, fragments, logbooks ... (misc.ts): priced by base (a unique relic by its name), contents not read.
-  const misc = g.base ? miscEntry(g.base, g.rarity === 'unique' ? g.name : undefined) : undefined
+  const rawName = g.name?.trim() || null
+  const misc = g.base ? miscEntry(g.base, g.rarity === 'unique' ? rawName : undefined) : undefined
   if (misc) return miscItem(misc, id, g.ilvl || misc.ilvl)
-  const uName = (g.name ?? '').replace(/^Foulborn /, '')
+  const isFoulbornName = !!rawName && /^Foulborn /i.test(rawName)
+  const uName = (rawName ?? '').replace(/^Foulborn /i, '')
   const matchedUnique = g.rarity === 'unique'
-    ? (g.base ? catalogUniques.find(u => u.name === uName && u.baseId === g.base) : undefined)
-      ?? (g.baseName ? catalogUniques.find(u => u.name === uName && u.base === g.baseName) : undefined)
-      ?? uniqueByName.get(uName)
+    ? findCatalogUnique(uName, g.base, g.baseName)
     : undefined
   const base = (g.base ? baseById.get(g.base) : undefined)
     ?? (g.baseName ? baseByName.get(g.baseName) : undefined)
@@ -192,7 +192,8 @@ export function fromGameItem(g: GameItem, id: string): Item {
     }
   }
   const magicName = [mods.find(m => m.kind === 'prefix')?.name, base.name, mods.find(m => m.kind === 'suffix')?.name].filter(Boolean).join(' ')
-  const name = g.rarity === 'normal' ? base.name : g.rarity === 'magic' ? magicName : g.name ?? base.name
+  const canonicalUniqueName = unique ? (isFoulbornName ? `Foulborn ${unique.name}` : unique.name) : rawName
+  const name = g.rarity === 'normal' ? base.name : g.rarity === 'magic' ? magicName : canonicalUniqueName ?? base.name
   const reqLevel = Math.max(base.dropLevel, ...mods.map(m => Math.floor(m.level * 0.8)))
   const scale = base.dropLevel ? reqLevel / base.dropLevel : 1
   const influences = g.influences.length ? Object.fromEntries(g.influences.map(i => [i, true as const])) : undefined
@@ -215,7 +216,7 @@ export function fromGameItem(g: GameItem, id: string): Item {
   if (tier) {
     const isValdo = base.name === 'Valdo Map' || !!g.valdo?.reward
     if (isValdo && g.valdo?.reward) {
-      const rewardUnique = uniqueByName.get(g.valdo.reward.replace(/^Foulborn /, ''))
+      const rewardUnique = findCatalogUnique(g.valdo.reward.replace(/^Foulborn /i, ''))
       const rewardItem: Item | undefined = rewardUnique ? {
         id: `${id}:reward`, name: g.valdo.reward, baseType: rewardUnique.base, class: rewardUnique.category,
         category: rewardUnique.category, slot: 'unique', rarity: 'unique', ilvl: 84, w: rewardUnique.w, h: rewardUnique.h,

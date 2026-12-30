@@ -6,7 +6,7 @@
       "name": "LE.trade Plus",
       "description": "A local trade market: search, buy and sell on a simulated Path of Exile 3.29 league market in the browser or the in-game Trade Market panel; Faustus Currency Exchange and Merchant Tabs with batch autoprice; Order a Craft and Wanted Buy Orders; Bulk Stash Liquidation; Live Search ('Whoop') with LECE toasts/audio; Valdo Maps, Mercenary Warrants, Captured Beasts, auto-detected Atlas Idols, Timeless/Cluster jewel summaries, MCM settings, and EN/ZH/RU localization.",
       "author": "mrnamwen (fork of Woofeddd & LootSloot)",
-      "version": "0.6.7",
+      "version": "0.6.8",
       "compatibleClientVersions": [
         "0.10.0-beta"
       ],
